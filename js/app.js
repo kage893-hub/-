@@ -23,7 +23,8 @@
   const speedX = () => (S && S.speed) || 3;
   // 実際の日数をゲーム内の時間に直す（抱卵・ふ化・おやすみも成長と同じ速さで進む）
   const realDays = d => d * DAYMS / speedX();
-  const EGG_CAP = 12, CASE_MAX = 500;
+  const INCUBATOR_START = 12, INCUBATOR_MAX = 24, INCUBATOR_STEP = 2, INCUBATOR_PRICE_STEP = 500;
+  const CASE_MAX = 500;
 
   const FOODS = {
     cricketS: { name: 'コオロギS', hunger: 9, growth: 2, price: 4, pack: 10, desc: '小さめのコオロギ。ベビーにちょうどいい大きさ' },
@@ -257,6 +258,8 @@
     // ベルアルビノ・ジャイアントの遺伝子が増えたので、そろえておく
     for (const x of [...s.geckos, ...s.eggs, ...(s.offers || []), ...(s.layBox || []), ...(s.special && s.special.offer ? [s.special.offer] : [])]) if (x.genes) x.genes = G.normGenes(x.genes);
     s.layBox = s.layBox || [];
+    const slots = Number.isInteger(s.incubatorSlots) ? s.incubatorSlots : INCUBATOR_START;
+    s.incubatorSlots = clamp(Math.floor(slots / INCUBATOR_STEP) * INCUBATOR_STEP, INCUBATOR_START, INCUBATOR_MAX);
     if (s.food && s.food.cricketS == null) { s.food.cricketS = 10; s.food.paste = 3; }
     // 「黒さ」が増えたので、前からいる子には少しだけの値を入れる
     for (const x of [...s.geckos, ...s.eggs, ...(s.offers || []), ...s.layBox, ...(s.special && s.special.offer ? [s.special.offer] : [])]) if (x.poly && x.poly.mel == null) x.poly.mel = Math.round(4 + Math.random() * 12);
@@ -359,7 +362,7 @@
   }
   function freshState() {
     S = {
-      v: 2, coins: 60, cases: 4, incTemp: 29.5, food: { cricketS: 10, cricket: 20, dubia: 3, worm: 3, paste: 3 },
+      v: 2, coins: 60, cases: 4, incTemp: 29.5, incubatorSlots: INCUBATOR_START, food: { cricketS: 10, cricket: 20, dubia: 3, worm: 3, paste: 3 },
       tut: { step: 0 }, geckos: [], eggs: [], dex: {}, names: {}, decorInv: { grass: 1 }, decorV3: true, selected: null, offers: [], offersAt: 0,
       lastTick: Date.now(), nextId: 1, welcomed: false, stats: { hatched: 0, rehomed: 0 },
       calc: 10, dust: true, layBox: [], learned: {}, starterFlag: true,
@@ -555,8 +558,11 @@
     if (g.shedUntil && !g._shedMemo) { g._shedMemo = true; if (!(albumOf(g).entries.some(e => e.text.includes('脱皮')))) memo(g, 'はじめての脱皮がはじまった'); }
     if (!g.shedUntil) g._shedMemo = false;
   }
+  // 産卵床の卵にも、移す先の枠を残しておく。
+  function canLayClutch() { return S.eggs.length + (S.layBox?.length || 0) + 2 <= S.incubatorSlots; }
+  function incubatorPrice() { return INCUBATOR_PRICE_STEP * (1 + (S.incubatorSlots - INCUBATOR_START) / INCUBATOR_STEP); }
   function layEggs(g, now) {
-    if (S.eggs.length + (S.layBox || []).length + 2 > EGG_CAP) return; // インキュベーターが空くまで待つ
+    if (!canLayClutch()) return;
     S.layBox = S.layBox || [];
     const dad = g.gravid.dad;
     const temp = TEMPS.find(t => t.t === S.incTemp) || TEMPS[1];
@@ -1261,7 +1267,7 @@
 
   function statusOf(g, now) {
     if (pairScene && (g.id === pairScene.mom || g.id === pairScene.dad)) return { cls: 'pink', text: 'ペアリング中' };
-    if (g.gravid) return { cls: 'pink', text: S.eggs.length + 2 > EGG_CAP ? '抱卵中・インキュベーター満杯' : `抱卵中 あと${fmtLeft(g.gravid.layAt - now)}` };
+    if (g.gravid) return { cls: 'pink', text: !canLayClutch() ? '抱卵中・インキュベーター満杯' : `抱卵中 あと${fmtLeft(g.gravid.layAt - now)}` };
     if (g.shedUntil) return { cls: 'info', text: '脱皮中' };
     if (g.sick) return { cls: 'warn', text: '体調がわるい' };
     if (g.stuckShed) return { cls: 'warn', text: '皮がのこっている' };
@@ -1742,6 +1748,28 @@
       renderView();
       save();
     },
+    incubatorUpgrade() {
+      const slots = S.incubatorSlots, price = incubatorPrice();
+      if (slots >= INCUBATOR_MAX || S.coins < price) return;
+      openSheet(`<h3 class="sheet-title">インキュベーターを広げますか？</h3>
+        <p>入れられる卵が <b>${slots}こ → ${slots + INCUBATOR_STEP}こ</b> に増えます。</p>
+        <div class="card soft"><b>${price.toLocaleString('ja-JP')}コインを使います</b>
+          <p class="small">購入後は ${(S.coins - price).toLocaleString('ja-JP')}コインになります。</p></div>
+        <div class="actions"><button class="act" data-action="closeSheet">やめる</button>
+          <button class="act primary" data-action="buyIncubatorUpgrade" data-slots="${slots}">購入する</button></div>`);
+    },
+    buyIncubatorUpgrade(t) {
+      // 開いている確認に対して、表示した枠数と同じときだけ1回購入する。
+      if (t !== $('#sheetBody [data-action=buyIncubatorUpgrade]') || S.incubatorSlots >= INCUBATOR_MAX || Number(t.dataset.slots) !== S.incubatorSlots) return;
+      const price = incubatorPrice();
+      if (S.coins < price) { closeSheet(); renderView(); toast('コインが足りません'); return; }
+      S.coins -= price;
+      S.incubatorSlots += INCUBATOR_STEP;
+      saveNow();
+      closeSheet();
+      renderView();
+      toast(`インキュベーターに卵を${S.incubatorSlots}こ入れられるようになりました`);
+    },
     temp(t) { S.incTemp = Number(t.dataset.t); renderView(); save(); },
     hatch(t) { hatch(t.dataset.id); },
     eggMark() {
@@ -1753,6 +1781,7 @@
     eggMove() {
       const box = S.layBox || [];
       if (!box.length) return;
+      if (S.eggs.length + box.length > S.incubatorSlots) { toast('インキュベーターの空きが足りません'); return; }
       if (!box.every(e => e.marked)) {
         learn('egg');
         openSheet(`<p class="eyebrow">飼育のポイント</p><h3 class="sheet-title">先に、上にしるしをつけよう</h3>
@@ -2314,7 +2343,7 @@
     const now = Date.now();
     const temp = TEMPS.find(t => t.t === S.incTemp) || TEMPS[1];
     const gravids = S.geckos.filter(g => g.gravid);
-    const full = S.eggs.length + (S.layBox || []).length + 2 > EGG_CAP;
+    const full = !canLayClutch(), price = incubatorPrice();
     const box = S.layBox || [], marked = box.length && box.every(e => e.marked);
     const layCard = box.length ? `<div class="card laybox">
         <b>産卵床に卵が ${box.length}こ あります</b>
@@ -2341,7 +2370,9 @@
       <div class="card pair-entry"><h2 class="h2">ペアリング</h2><p class="small">親の組み合わせと、生まれる子の予想をここから確認できます。</p><div class="pair-entry-actions"><button class="act primary" data-action="pairPlanner" data-mode="parents">親からえらぶ</button><button class="act" data-action="pairPlanner" data-mode="target">生まれる子から探す</button></div></div>
       <button class="act wide" data-action="breedingGoals">保存した繁殖の目標（${S.breedingGoals.length}/5）</button>
       ${layCard}
-      <h2 class="h2">インキュベーター <small class="muted">${S.eggs.length} / ${EGG_CAP}</small></h2>
+      <h2 class="h2">インキュベーター <small class="muted">${S.eggs.length} / ${S.incubatorSlots}</small></h2>
+      ${S.incubatorSlots < INCUBATOR_MAX ? `<button class="act wide" data-action="incubatorUpgrade" ${S.coins < price ? 'disabled' : ''}>卵の枠を${INCUBATOR_STEP}つ増やす（${price.toLocaleString('ja-JP')}コイン）</button>
+        ${S.coins < price ? '<p class="muted small">コインが足りません。</p>' : ''}` : `<p class="muted small">卵を最大の${INCUBATOR_MAX}こまで入れられます。</p>`}
       <div class="card">
         <div class="label" id="tempLabel">温度（次に産まれる卵から）</div>
         <div class="seg" role="radiogroup" aria-labelledby="tempLabel">${TEMPS.map(t => `<button role="radio" aria-checked="${t.t === S.incTemp}" class="${t.t === S.incTemp ? 'on' : ''}" data-action="temp" data-t="${t.t}"><b>${t.label}</b><small>${t.note}</small></button>`).join('')}</div>

@@ -71,8 +71,9 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・img・nutrition・study・family・behavior・movement・pairplan・sitter・sorting・names・dex・activities・playpen・speed36・themed-decor・cage-sets）。最後の行が `[]` ならエラーなし。
-  - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全21本は、家具・3D・セーブの形など広く影響する変更のときに流す。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・dex・activities・playpen・speed36・themed-decor・cage-sets）。最後の行が `[]` ならエラーなし。
+  - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
+  - incubator は12枠から24枠への拡張、価格、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、ひらがなを検査する。
   - cage-sets は5種の300コイン・初回の家具5点・残高不足・重複受け取り防止・別ケースへの適用・再読み込み・単品販売・もようがえへの移動・ひらがなを検査する。
   - themed-decor は家具25点の実モデル・器内の水面・入口と屋根・ケージ別の絞り込み・購入と保存・水替えと湿度を検査する。
   - speed36 は100コインの購入、実時間の期限、切替と再購入、留守時間の分割、卵・抱卵・休憩の換算、旧セーブ、保存、500匹を検査する。
