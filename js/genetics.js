@@ -289,24 +289,42 @@
       for (const c of COPY_COUNTS) { genes[LOCI[i].key] = c; visit(i + 1); }
     }
     visit(0);
-    if (!matches.length) return () => 0;
+    if (!matches.length) return { chance: () => 0, rules: [] };
     const allowed = masks.map(mask => COPY_COUNTS.filter(c => mask & (1 << c)));
+    // 目標にあと何コピー必要かも記録し、最終形が生まれないペアから途中の親を探せるようにする。
+    const rules = allowed.flatMap((counts, i) => {
+      if (counts.length === 3) return [];
+      const locus = LOCI[i], gaps = COPY_COUNTS.map(c => Math.min(...counts.map(n => Math.abs(n - c))));
+      const maxGap = Math.max(...gaps);
+      const outcomes = PARENT_DISTS.map((dist, pair) => {
+        const possible = COPY_COUNTS.filter(c => dist[c] > 0);
+        const nearest = Math.min(...possible.map(c => gaps[c]));
+        return {
+          p: counts.reduce((p, c) => p + dist[c], 0),
+          gap: dist.reduce((sum, p, c) => sum + p * gaps[c], 0),
+          advances: nearest < maxGap,
+          improves: nearest < Math.min(gaps[Math.floor(pair / 3)], gaps[pair % 3]),
+          add: possible[possible.length - 1] < counts[0],
+        };
+      });
+      return [{ ...locus, min: counts[0], max: counts[counts.length - 1],
+        cross: (mom, dad) => outcomes[3 * copiesOf(mom, locus.key) + copiesOf(dad, locus.key)],
+      }];
+    });
     if (allowed.reduce((n, counts) => n * counts.length, 1) === matches.length) {
-      const rules = allowed.flatMap((counts, i) => counts.length === 3 ? [] : [{
-        key: LOCI[i].key,
-        odds: PARENT_DISTS.map(dist => counts.reduce((p, c) => p + dist[c], 0)),
-      }]);
-      return (mom, dad) => {
+      const chance = (mom, dad) => {
         let p = 1;
-        for (const { key, odds } of rules) p *= odds[3 * copiesOf(mom, key) + copiesOf(dad, key)];
+        for (const rule of rules) p *= rule.cross(mom, dad).p;
         return p;
       };
+      return { chance, rules };
     }
     // 遺伝子の組み合わせに例外がある目標も、あらかじめ絞った結果だけを数える。
-    return (mom, dad) => {
+    const chance = (mom, dad) => {
       const dists = LOCI.map(({ key }) => PARENT_DISTS[3 * copiesOf(mom, key) + copiesOf(dad, key)]);
       return matches.reduce((total, child) => total + child.reduce((p, c, i) => p * dists[i][c], 1), 0);
     };
+    return { chance, rules };
   }
 
   // 標準正規分布の累積確率の近似。実際の交配と同じ2種類のばらつきを使う。
@@ -336,17 +354,14 @@
   }
 
   // まだ値の抜けがある個体を渡された場合は、繁殖と同様に既定の分布から補う。
-  function sampleLineChance(entry, mom, dad, parts) {
+  function sampleLineChance(entry, mom, dad) {
     let seed = 91753, hits = 0;
     const rng = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed + 0.5) / 4294967296; };
     const samples = 384;
-    if (parts) parts.fill(0);
     for (let i = 0; i < samples; i++) {
       const child = breed(mom, dad, rng);
       if (entry.test(child.genes, child.tang, child.poly)) hits++;
-      if (parts) entry.traits.forEach((rule, j) => { if (inRange(traitValue(child, rule.key), rule)) parts[j]++; });
     }
-    if (parts) for (let i = 0; i < parts.length; i++) parts[i] /= samples;
     return hits / samples;
   }
 
@@ -357,16 +372,15 @@
     if (!entry) return null;
     const traits = entry.traits || [], traitChances = traits.map(traitOdds);
     const referencePoly = P({});
-    const geneticChance = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
+    const genetic = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
     const model = {
-      approximate: traits.length > 0, traits, geneticChance,
-      chance(mom, dad, parts) {
-        let p = geneticChance(mom.genes, dad.genes);
-        if (!p && !parts) return 0;
-        for (let i = 0; i < traitChances.length; i++) {
-          const q = traitChances[i](mom, dad);
-          if (!Number.isFinite(q)) return sampleLineChance(entry, mom, dad, parts);
-          if (parts) parts[i] = q;
+      approximate: traits.length > 0, traits, geneRules: genetic.rules,
+      chance(mom, dad) {
+        let p = genetic.chance(mom.genes, dad.genes);
+        if (!p) return 0;
+        for (const odds of traitChances) {
+          const q = odds(mom, dad);
+          if (!Number.isFinite(q)) return sampleLineChance(entry, mom, dad);
           p *= q;
         }
         return p;

@@ -1030,132 +1030,186 @@
     return '';
   }
 
-  const PAIR_PAGE = 6, SHTCTB = 'SHTCTB', DIRECT_SHTCTB = 0.01;
+  const PAIR_PAGE = 6, SHTCTB = 'SHTCTB', PAIR_MIN_CHANCE = 0.001;
   // 検索結果は今の飼育個体に対してだけ使い回す。成長やおやすみは表示時に確認する。
-  let pairPlan = { mode: 'parents', mom: '', dad: '', target: 'スーパーマックスノー', limit: PAIR_PAGE, fromTarget: false, rare: false };
+  let pairPlan = { mode: 'parents', mom: '', dad: '', target: 'スーパーマックスノー', limit: PAIR_PAGE, fromTarget: false };
   let pairRosterKey = '';
   const pairSearchCache = new Map();
   function pairPercent(p) {
-    if (p > 0 && p < 0.001) return '0.1%未満';
-    if (p >= 0.001 && p < 0.01) return `${Math.floor(p * 10000) / 100}%`;
+    if (p < 0.01) return `${Math.floor(p * 10000) / 100}%`;
     return pct(p);
   }
-  const pairEstimate = (p, approximate) => approximate ? `目安 ${pairPercent(p)}` : pairPercent(p);
+  const pairEstimate = (p, approximate) => p < PAIR_MIN_CHANCE ? '' : `${approximate ? '目安 ' : ''}${pairPercent(p)}`;
+
+  function traitGap(rule, value) {
+    if (!Number.isFinite(value)) return 100;
+    return Math.max(0, rule.min - value, value - rule.max + 1);
+  }
+  function pairProgress(model, mom, dad, isShtctb) {
+    let blocked = 0, geneGap = 0, advances = false;
+    for (const rule of model.geneRules) {
+      const step = rule.cross(mom.genes, dad.genes);
+      if (!step.p) { blocked++; advances ||= step.advances; }
+      else if (rule.min > 0) advances ||= step.improves;
+      geneGap += step.gap;
+    }
+    if (blocked && (isShtctb || !advances)) return null;
+    let met = 0, gap = 0;
+    for (const rule of model.traits) {
+      const deficit = traitGap(rule, G.traitCenter(mom, dad, rule.key));
+      if (!deficit) met++;
+      gap += deficit;
+    }
+    return { blocked, met, gap, geneGap };
+  }
 
   function pairSearch(entry, moms, dads) {
     const keyOf = g => [g.id, g.name, g.genes, g.tang, g.poly];
     const key = JSON.stringify([moms.map(keyOf), dads.map(keyOf)]);
     if (key !== pairRosterKey) { pairRosterKey = key; pairSearchCache.clear(); }
     const saved = pairSearchCache.get(entry.id);
-    if (saved) return { rows: saved };
-    const model = G.targetModel(entry.id), size = moms.length * dads.length, rows = [];
-    const parts = entry.id === SHTCTB ? Array(model.traits.length) : null;
-    let cursor = 0;
+    if (saved) return saved;
+    const model = G.targetModel(entry.id), size = moms.length * dads.length, isShtctb = entry.id === SHTCTB;
+    const direct = [], advice = [];
+    let cursor = 0, advising = false;
     function advance() {
       const until = performance.now() + 8;
-      while (cursor < size) {
+      while (cursor < size || (size && !isShtctb && !advising && !direct.length)) {
+        // SHTCTB以外は、直接の候補が見つからなかったときだけおすすめを探す。
+        if (cursor === size) { cursor = 0; advising = true; }
         const m = Math.floor(cursor / dads.length), d = cursor % dads.length, mom = moms[m], dad = dads[d];
-        const genes = parts ? model.geneticChance(mom.genes, dad.genes) : 1;
-        if (genes) {
-          const p = model.chance(mom, dad, parts);
-          // 達成できそうな特徴が多く、いちばん届きにくい特徴にも見込みがあるペアを選ぶ。
-          const progress = parts ? genes * (parts.reduce((sum, value) => sum + value, 0) + Math.min(...parts)) : 0;
-          if (p > 0 || parts) rows.push({ m, d, p, progress });
+        const p = advising ? 0 : model.chance(mom, dad);
+        if (p >= PAIR_MIN_CHANCE) direct.push({ m, d, p });
+        if (isShtctb || advising) {
+          const progress = pairProgress(model, mom, dad, isShtctb);
+          if (progress) advice.push({ m, d, p, ...progress });
         }
         cursor++;
         if (size > 1000 && cursor % 32 === 0 && performance.now() >= until) return false;
       }
-      rows.sort((a, b) => b.p - a.p);
+      direct.sort((a, b) => b.p - a.p);
       if (pairSearchCache.size >= 2) pairSearchCache.delete(pairSearchCache.keys().next().value);
-      pairSearchCache.set(entry.id, rows);
+      pairSearchCache.set(entry.id, { direct, advice });
       return true;
     }
-    if (size <= 1000) advance();
-    return { rows, advance: cursor < size ? advance : null };
+    if (size > 1000) return { direct, advice, advance };
+    advance();
+    return { direct, advice };
   }
 
-  const SHTCTB_FEATURES = {
-    tang: ['タンジェリン度', 'タンジェリン度が高い'],
-    spots: ['胴の斑点', '胴の斑点が少ない'],
-    head: ['頭の斑点', '頭の斑点が少ない'],
-    carrot: ['しっぽのオレンジ', 'しっぽのオレンジが濃い'],
+  const PAIR_FEATURES = {
+    tang: ['タンジェリン度', '高い', '低い'],
+    spots: ['胴の斑点', '多い', '少ない'],
+    head: ['頭の斑点', '多い', '少ない'],
+    carrot: ['しっぽのオレンジ', '濃い', '薄い'],
+    lav: ['ラベンダー', '濃い', '薄い'],
+    aberrant: ['模様の乱れ', '強い', '少ない'],
+    mel: ['黒さ', '強い', '弱い'],
   };
-  const shtctbTargetText = ({ min, max }) => Number.isFinite(min) ? `${min}以上` : `${max}未満`;
-  function shtctbTraitsHTML(traits, caption) {
-    return `<table class="pair-traits"><caption class="sr">SHTCTBの条件</caption><thead><tr><th scope="col">特徴</th><th scope="col">${caption}</th><th scope="col">目標</th></tr></thead><tbody>${traits.map(({ rule, value }) => `
-      <tr><th scope="row">${SHTCTB_FEATURES[rule.key][0]}</th><td${value >= rule.min && value < rule.max ? ' class="good"' : ''}>${Number.isFinite(value) ? value : '—'}</td><td>${shtctbTargetText(rule)}</td></tr>`).join('')}</tbody></table>`;
+  function traitTargetText({ min, max }) {
+    if (!Number.isFinite(min)) return `${max}未満`;
+    return Number.isFinite(max) ? `${min}〜${max - 1}` : `${min}以上`;
   }
-  function shtctbPairDetails(mom, dad) {
-    const model = G.targetModel(SHTCTB), parts = Array(model.traits.length);
-    const p = model.chance(mom, dad, parts);
-    const traits = model.traits.map((rule, i) => ({ rule, value: G.traitCenter(mom, dad, rule.key), chance: parts[i] }));
-    const hurdle = traits.reduce((a, b) => a.chance <= b.chance ? a : b);
-    return { p, traits, hurdle };
+  function pairTraitsHTML(traits, caption, target) {
+    return `<table class="pair-traits"><caption class="sr">${esc(target)}の条件</caption><thead><tr><th scope="col">特徴</th><th scope="col">${caption}</th><th scope="col">目標</th></tr></thead><tbody>${traits.map(({ rule, value }) => `
+      <tr><th scope="row">${PAIR_FEATURES[rule.key][0]}</th><td${!traitGap(rule, value) ? ' class="good"' : ''}>${Number.isFinite(value) ? value : '—'}</td><td>${traitTargetText(rule)}</td></tr>`).join('')}</tbody></table>`;
   }
-  function shtctbAdviceHTML(row, moms, dads, now, offerHelp) {
-    const mom = moms[row.m], dad = dads[row.d], { p, traits, hurdle } = shtctbPairDetails(mom, dad);
-    const { key, min } = hurdle.rule, [label, improve] = SHTCTB_FEATURES[key];
-    const keep = traits.filter(t => t !== hurdle && t.value >= t.rule.min && t.value < t.rule.max);
-    const keepText = keep.map(({ rule }) => `${SHTCTB_FEATURES[rule.key][0]}${shtctbTargetText(rule)}`).join('・');
-    const difference = G.traitValue(mom, key) - G.traitValue(dad, key);
-    const dadIsWeaker = Number.isFinite(min) ? difference > 0 : difference < 0;
-    const sex = !difference ? '子' : dadIsWeaker ? 'オス' : 'メス';
-    const problems = pairProblems(mom, dad, now);
+  function pairTraitRows(model, mom, dad) {
+    return model.traits.map(rule => ({ rule, value: G.traitCenter(mom, dad, rule.key) }));
+  }
+  function traitAdvice(traits, mom, dad, offerHelp) {
+    if (!traits.length) return '<p class="small">ふ化したら、目標に必要な遺伝子がそろった子を次の親候補にしましょう。</p>';
+    const unmet = traits.filter(({ rule, value }) => traitGap(rule, value));
+    if (!unmet.length) return '<p class="small good">子の目安が、色や模様の目標に届いています。ふ化したら目標に合う子を次の親候補にしましょう。</p>';
+    const hurdle = unmet.reduce((a, b) => traitGap(a.rule, a.value) >= traitGap(b.rule, b.value) ? a : b);
+    const { key, min, max } = hurdle.rule, [label, high, low] = PAIR_FEATURES[key];
+    const improve = Number.isFinite(min) && Number.isFinite(max)
+      ? `${label}が${traitTargetText(hurdle.rule)}に近い`
+      : `${label}が${hurdle.value >= max || !Number.isFinite(min) ? low : high}`;
+    const keep = traits.filter(({ rule, value }) => !traitGap(rule, value))
+      .map(({ rule }) => `${PAIR_FEATURES[rule.key][0]}${traitTargetText(rule)}`).join('・');
+    const momGap = traitGap(hurdle.rule, G.traitValue(mom, key)), dadGap = traitGap(hurdle.rule, G.traitValue(dad, key));
+    const sex = momGap === dadGap ? '子' : dadGap > momGap ? 'オス' : 'メス';
+    return `<p class="small">次に近づけたいのは <b>${label}</b> です。</p>
+      <p class="small">ふ化したら、${keep ? `${keep}を保ちつつ、` : ''}${improve}子を次の親候補にしましょう。</p>
+      ${offerHelp ? `<p class="muted small">ショップで探すなら、${improve}${sex}がおすすめです。</p>` : ''}`;
+  }
+  function geneAdvice(model, mom, dad) {
+    const steps = model.geneRules.map(rule => ({ rule, ...rule.cross(mom.genes, dad.genes) }));
+    const needs = steps.filter(step => !step.p);
+    const combine = steps.filter(step => step.rule.min > 0 && step.p && step.improves).map(({ rule }) => rule.name);
+    const retain = needs.filter(step => step.advances && step.add).map(({ rule }) => rule.name);
+    const reduce = needs.filter(step => step.advances && !step.add).map(({ rule }) => rule.name);
+    const add = needs.filter(step => !step.advances && step.add).map(({ rule }) => rule.name);
+    const avoid = needs.filter(step => !step.advances && !step.add).map(({ rule }) => rule.name);
+    return `${combine.length ? `<p class="small">まずは、<b>${combine.join('・')}</b>の遺伝子が目標どおりにそろった子を次の親候補にしましょう。</p>` : ''}
+      ${retain.length ? `<p class="small">ふ化したら、<b>${retain.join('・')}</b>の遺伝子を受け継いだ子を次の親候補にしましょう。見た目に出ない遺伝子は「het」で確認できます。</p>` : ''}
+      ${reduce.length ? `<p class="small"><b>${reduce.join('・')}</b>の遺伝子が少ない子を、次の親候補にしましょう。</p>` : ''}
+      ${add.length ? `<p class="muted small">ショップで、${add.join('・')}の遺伝子を持つお相手も探しましょう。</p>` : ''}
+      ${avoid.length ? `<p class="muted small">ショップで、${avoid.join('・')}の遺伝子を持たないお相手も探しましょう。</p>` : ''}`;
+  }
+  function pairAdviceHTML(entry, row, moms, dads, now, offerHelp) {
+    const mom = moms[row.m], dad = dads[row.d], model = G.targetModel(entry.id);
+    const traits = pairTraitRows(model, mom, dad);
+    const estimate = pairEstimate(row.p, model.approximate), problems = pairProblems(mom, dad, now);
     return `<div class="pair-card pair-advice-card">
       <b>${esc(mom.name)} ♀ × ${esc(dad.name)} ♂</b>
-      <p class="small">いちばん届きにくいのは <b>${label}</b> です。${p ? `SHTCTBは卵1こあたり ${pairEstimate(p, true)}。` : 'SHTCTBの見込みはまだ出ていません。'}</p>
-      ${shtctbTraitsHTML(traits, '子の目安')}
-      <p class="small">ふ化したら、${keepText ? `${keepText}を保ちつつ、` : ''}${improve}子を次の親候補にしましょう。</p>
-      ${offerHelp ? `<p class="muted small">ショップで探すなら、${improve}${sex}がおすすめです。</p>` : ''}
+      ${estimate ? `<p class="small">${esc(entry.name)}は卵1こあたり ${estimate}。</p>` : ''}
+      ${traits.length ? pairTraitsHTML(traits, '子の目安', entry.name) : ''}
+      ${row.blocked ? geneAdvice(model, mom, dad) : traitAdvice(traits, mom, dad, offerHelp)}
       <p class="small ${problems.length ? 'muted' : 'good'}">${problems.length ? problems.join('<br>') : 'いまペアリングできます'}</p>
       <button class="act ghost wide" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button></div>`;
   }
-  function pairSearchHTML(entry, rows, moms, dads) {
-    const now = Date.now(), isShtctb = entry.id === SHTCTB;
+  function noPairAdvice(entry, moms, dads) {
+    if (!moms.length || !dads.length) return 'オスとメスをそろえると、おすすめが見られます。';
+    if (entry.id === SHTCTB) return 'いまいるオスとメスはどちらもブリザードなので、SHTCTBには模様のあるお相手を探しましょう。';
+    const roster = moms.concat(dads), rules = G.targetModel(entry.id).geneRules;
+    const missing = rules.filter(rule => rule.min > 0 && roster.every(g => !g.genes?.[rule.key]));
+    const avoid = rules.filter(rule => rule.max < 2 && roster.every(g => g.genes?.[rule.key] === 2));
+    const hints = [];
+    if (missing.length) hints.push(`${missing.map(rule => rule.name).join('・')}の遺伝子を持つ子${missing.some(rule => rule.type === 'rec') ? '（hetの子もふくむ）' : ''}`);
+    if (avoid.length) hints.push(`${avoid.map(rule => rule.name).join('・')}の遺伝子を持たない子`);
+    return hints.length ? `ショップで、${hints.join('や、')}を探しましょう。` : 'ショップで、目標に必要な特徴を持つお相手を探しましょう。';
+  }
+  function pairSearchHTML(entry, search, moms, dads) {
+    const { direct, advice } = search, now = Date.now();
     const momReady = moms.map(g => !pairBlock(g, now)), dadReady = dads.map(g => !pairBlock(g, now));
-    const ready = [], later = [], advice = [];
-    let count = 0, directCount = 0, rareCount = 0;
-    for (const row of rows) {
-      const available = momReady[row.m] && dadReady[row.d];
-      const rare = isShtctb && row.p < DIRECT_SHTCTB;
-      if (row.p && rare) rareCount++;
-      if (!rare && row.p) directCount++;
-      if (row.p && (!rare || pairPlan.rare)) {
-        count++;
-        const list = available ? ready : later;
-        if (list.length < pairPlan.limit) list.push(row);
-      }
-      if (isShtctb) {
-        const score = row.progress + (available ? 0.1 : 0);
-        if (advice.length < 3 || score > advice[advice.length - 1].score) {
-          advice.push({ ...row, score });
-          advice.sort((a, b) => b.score - a.score);
-          if (advice.length > 3) advice.pop();
-        }
+    const isReady = row => momReady[row.m] && dadReady[row.d];
+    const ready = [], later = [], top = [];
+    for (const row of direct) {
+      const list = isReady(row) ? ready : later;
+      if (list.length < pairPlan.limit) list.push(row);
+    }
+    // 届いた条件に余分な点を足さず、届いていない条件の差が小さいペアを優先する。
+    const compareAdvice = (a, b) => a.blocked - b.blocked || b.met - a.met || a.gap - b.gap ||
+      a.geneGap - b.geneGap || Number(isReady(b)) - Number(isReady(a)) || b.p - a.p;
+    for (const row of advice) {
+      if (top.length < 3 || compareAdvice(row, top[top.length - 1]) < 0) {
+        top.push(row); top.sort(compareAdvice);
+        if (top.length > 3) top.pop();
       }
     }
     let adviceHTML = '';
-    if (isShtctb) {
+    if (!direct.length || entry.id === SHTCTB) {
       const shop = '<button class="act ghost wide" data-action="pairPlanShop">ショップのおむかえを見る</button>';
-      const body = advice.length ? `${shtctbAdviceHTML(advice[0], moms, dads, now, !directCount)}
-        ${advice.length > 1 ? `<details class="pair-advice-more"><summary>ほかのおすすめも見る</summary><div class="pair-results">${advice.slice(1).map(row => shtctbAdviceHTML(row, moms, dads, now)).join('')}</div></details>` : ''}
-        ${directCount ? '' : shop}` : `<p class="notice">${moms.length && dads.length ? 'いまいるオスとメスはどちらもブリザードなので、SHTCTBには模様のあるお相手を探しましょう。' : 'オスとメスをそろえると、おすすめが見られます。おむかえでは斑点の少ない子や、しっぽのオレンジが濃い子を探しましょう。'}</p>${shop}`;
-      adviceHTML = directCount ? `<details class="pair-advice"${pairPlan.fromTarget ? ' open' : ''}><summary>目標に近づくおすすめペア</summary>${body}</details>` : `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${body}</section>`;
+      const body = top.length ? `${pairAdviceHTML(entry, top[0], moms, dads, now, !direct.length)}
+        ${top.length > 1 ? `<details class="pair-advice-more"><summary>ほかのおすすめも見る</summary><div class="pair-results">${top.slice(1).map(row => pairAdviceHTML(entry, row, moms, dads, now)).join('')}</div></details>` : ''}
+        ${direct.length ? '' : shop}` : `<p class="notice">${noPairAdvice(entry, moms, dads)}</p>${shop}`;
+      adviceHTML = direct.length ? `<details class="pair-advice"${pairPlan.fromTarget ? ' open' : ''}><summary>目標に近づくおすすめペア</summary>${body}</details>`
+        : `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${body}</section>`;
     }
-    const head = `<p class="small"><b>候補 ${count}組</b>${isShtctb ? ` <span class="muted">${pairPlan.rare ? '（1%未満もふくむ）' : '（卵1こあたり1%以上）'}</span>` : ''}</p>`;
-    const rareButton = rareCount ? `<button class="act ghost wide" data-action="pairPlanRare">${pairPlan.rare ? '1%以上のペアだけを見る' : '1%未満のペアも見る'}</button>` : '';
+    const head = `<p class="small"><b>候補 ${direct.length}組</b> <span class="muted">（卵1こあたり0.1%以上）</span></p>`;
     const cards = ready.concat(later).slice(0, pairPlan.limit).map(({ m, d, p }) => {
       const mom = moms[m], dad = dads[d];
       return `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}<div class="pair-chance"><span>${esc(entry.name)}の予想</span><b>${pairEstimate(p, !!entry.traits)}</b></div>
         <button class="act ghost" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button>${pairStartHTML(mom, dad, now)}</div>`;
     }).join('');
-    const more = count > pairPlan.limit ? '<button class="act wide" data-action="pairPlanMore">ほかの候補も見る</button>' : '';
-    const empty = !isShtctb && !count && moms.length && dads.length ? '<p class="notice">いまいる子の組み合わせでは、このモルフが生まれる見込みのあるペアは見つかりませんでした。</p>' : '';
-    return `${head}${adviceHTML}<div class="pair-candidates">${cards}</div>${more}${rareButton}${empty}`;
+    const more = direct.length > pairPlan.limit ? '<button class="act wide" data-action="pairPlanMore">ほかの候補も見る</button>' : '';
+    return `${head}${adviceHTML}<div class="pair-candidates">${cards}</div>${more}`;
   }
   function pairForecastHTML(mom, dad) {
     const fc = G.forecast(mom, dad);
-    const rows = fc.morphs.map(m => `<div class="fc-row"><span>${esc(m.name)}</span><span class="fc-bar"><i style="--v:${(m.p * 100).toFixed(1)}%"></i></span><b>${pct(m.p)}</b></div>`);
+    const rows = fc.morphs.filter(m => m.p >= PAIR_MIN_CHANCE).map(m => `<div class="fc-row"><span>${esc(m.name)}</span><span class="fc-bar"><i style="--v:${(m.p * 100).toFixed(1)}%"></i></span><b>${pairPercent(m.p)}</b></div>`);
     return `<div class="forecast"><b>遺伝子の組み合わせの予想</b><p class="muted small">確率は卵1こごとの予想です。色や模様には個体差があり、モルフ名が変わることもあります。</p>
       ${rows.slice(0, 6).join('')}${rows.length > 6 ? `<details><summary>ほか${rows.length - 6}種類も見る</summary>${rows.slice(6).join('')}</details>` : ''}
       ${fc.hets.length ? `<details><summary>かくれた遺伝子（het）の予想</summary><p class="small">hetは、見た目には出ていない遺伝子です。</p>${fc.hets.map(h => `<div class="fc-row"><span>het ${esc(h.name)}</span><span></span><b>${pct(h.p)}</b></div>`).join('')}</details>` : ''}
@@ -1176,7 +1230,7 @@
   function openPairPlanner(mode) {
     const now = Date.now(), g = selected();
     const first = sex => S.geckos.find(x => x.sex === sex && !pairBlock(x, now)) || S.geckos.find(x => x.sex === sex);
-    pairPlan = { mode: mode === 'target' ? 'target' : 'parents', mom: (g && g.sex === 'F' ? g : first('F'))?.id || '', dad: (g && g.sex === 'M' ? g : first('M'))?.id || '', target: 'スーパーマックスノー', limit: PAIR_PAGE, fromTarget: false, rare: false };
+    pairPlan = { mode: mode === 'target' ? 'target' : 'parents', mom: (g && g.sex === 'F' ? g : first('F'))?.id || '', dad: (g && g.sex === 'M' ? g : first('M'))?.id || '', target: 'スーパーマックスノー', limit: PAIR_PAGE, fromTarget: false };
     renderPairPlanner();
   }
   function renderPairPlanner() {
@@ -1191,10 +1245,9 @@
       const mom = moms.find(g => g.id === pairPlan.mom), dad = dads.find(g => g.id === pairPlan.dad);
       let targetForecast = '';
       if (mom && dad && pairPlan.fromTarget) {
-        const advice = pairPlan.target === SHTCTB ? shtctbPairDetails(mom, dad) : null;
-        const chance = advice ? { p: advice.p, approximate: true } : G.targetChance(mom, dad, pairPlan.target);
-        targetForecast = `<div class="pair-chance"><span>${esc(pairPlan.target)}の予想</span><b>${pairEstimate(chance.p, chance.approximate)}</b></div>
-          ${advice ? shtctbTraitsHTML(advice.traits, '子の目安') : ''}`;
+        const model = G.targetModel(pairPlan.target), estimate = pairEstimate(model.chance(mom, dad), model.approximate);
+        targetForecast = `${estimate ? `<div class="pair-chance"><span>${esc(pairPlan.target)}の予想</span><b>${estimate}</b></div>` : ''}
+          ${pairPlan.target === SHTCTB ? pairTraitsHTML(pairTraitRows(model, mom, dad), '子の目安', SHTCTB) : ''}`;
       }
       body = `<p class="small">① 親をえらぶ → ② 予想を見る → ③ ペアリング</p>${pairPlan.fromTarget ? `<p class="small">目標：${esc(pairPlan.target)}</p>${saveGoalButton}` : ''}<div class="pair-fields"><label for="pairPlanMom">♀ おかあさん<select id="pairPlanMom">${options(moms, pairPlan.mom)}</select></label><label for="pairPlanDad">♂ おとうさん<select id="pairPlanDad">${options(dads, pairPlan.dad)}</select></label></div>
         ${mom && dad ? `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${targetForecast}${pairForecastHTML(mom, dad)}${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">オスとメスを1匹ずつえらぶと、子の予想が見られます。</p>'}`;
@@ -1203,7 +1256,7 @@
       const compareNames = (a, b) => a.name.localeCompare(b.name, 'ja');
       moms.sort(compareNames); dads.sort(compareNames);
       const search = pairSearch(entry, moms, dads);
-      const results = () => pairSearchHTML(entry, search.rows, moms, dads);
+      const results = () => pairSearchHTML(entry, search, moms, dads);
       if (search.advance) pendingSearch = { advance: search.advance, results };
       body = `<label class="pair-target" for="pairPlanTarget">生まれてほしいモルフ<select id="pairPlanTarget">${G.DEX.map(d => `<option value="${esc(d.id)}" ${d.id === entry.id ? 'selected' : ''}>${esc(pairOptionLabel(d.name))}</option>`).join('')}</select></label>
         <p class="small">${esc(entry.hint)}</p>${saveGoalButton}
@@ -1227,7 +1280,7 @@
     const field = { pairPlanMom: 'mom', pairPlanDad: 'dad', pairPlanTarget: 'target' }[ev.target.id];
     if (!field) return;
     const id = ev.target.id;
-    pairPlan[field] = ev.target.value; pairPlan.limit = PAIR_PAGE; pairPlan.rare = false;
+    pairPlan[field] = ev.target.value; pairPlan.limit = PAIR_PAGE;
     renderPairPlanner();
     const el = document.getElementById(id); if (el) el.focus({ preventScroll: true });
   });
@@ -1316,7 +1369,7 @@
         <p class="muted">${g.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${esc(e.mom)} × ${esc(e.dad)} の子${hets.length ? ' ・ ' + hets.map(h => 'het ' + h).join(' / ') : ''}</p>
         ${traitTable(g, true)}
         ${goalTraits.length ? `<details class="pair-advice hatch-goal"><summary>SHTCTBの目標とくらべる</summary>
-          ${shtctbTraitsHTML(goalTraits, 'この子')}${g.genes.bliz === 2 ? '<p class="small">この子は模様のないブリザードです。SHTCTBを目指すなら、模様のあるお相手を探しましょう。</p>' : ''}</details>` : ''}
+          ${pairTraitsHTML(goalTraits, 'この子', SHTCTB)}${g.genes.bliz === 2 ? '<p class="small">この子は模様のないブリザードです。SHTCTBを目指すなら、模様のあるお相手を探しましょう。</p>' : ''}</details>` : ''}
         <form id="renameForm" data-id="${g.id}" data-goto="1" class="rename">
           <label for="renameInput">なまえ</label>
           <input id="renameInput" value="${esc(g.name)}" data-auto-name="${esc(g.name)}" maxlength="10" autocomplete="off">
@@ -1638,7 +1691,6 @@
     pairPlanner(t) { openPairPlanner(t.dataset.mode); },
     pairPlanMode(t) { pairPlan.mode = t.dataset.mode === 'target' ? 'target' : 'parents'; pairPlan.limit = PAIR_PAGE; renderPairPlanner(); },
     pairPlanMore() { const top = $('#sheetBody').scrollTop; pairPlan.limit += PAIR_PAGE; renderPairPlanner(); $('#sheetBody').scrollTop = top; },
-    pairPlanRare() { pairPlan.rare = !pairPlan.rare; pairPlan.limit = PAIR_PAGE; renderPairPlanner(); $('#pairResults').scrollIntoView({ block: 'start' }); },
     pairPlanShop() { closeSheet(); S.shopTab = 'leopa'; switchView('shop'); },
     pairPlanChoose(t) { pairPlan.mom = t.dataset.mom; pairPlan.dad = t.dataset.dad; pairPlan.mode = 'parents'; pairPlan.fromTarget = true; renderPairPlanner(); },
     pairFromPlan(t) {
@@ -2837,9 +2889,10 @@
         const entry = G.DEX.find(d => d.id === goal.target), mom = byId.get(goal.mom), dad = byId.get(goal.dad);
         const both = mom && dad, chance = both ? G.targetChance(mom, dad, goal.target) : null;
         const problems = both ? pairProblems(mom, dad, now) : [];
-        const advice = goal.target === SHTCTB ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${SHTCTB}">おすすめを見る</button>` : '';
+        const estimate = chance ? pairEstimate(chance.p, chance.approximate) : '';
+        const advice = goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
         return `<div class="card goal-card"><b>${esc(goal.target)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が生まれて達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}<p class="small">${esc(entry.hint)}</p>
-          ${both ? `<p class="small">${esc(mom.name)} × ${esc(dad.name)}<br>${pairEstimate(chance.p, chance.approximate)}${problems.length ? `<br>${problems.join('<br>')}` : ' ・ いま組めます'}</p>` : `<p class="small">${goal.mom || goal.dad ? '保存した親がそろっていません。' : '親はまだ決めていません。'}候補を探してみよう。</p>`}
+          ${both ? `<p class="small">${esc(mom.name)} × ${esc(dad.name)}<br>${estimate ? `${estimate}${problems.length ? '<br>' : ' ・ '}` : ''}${problems.length ? problems.join('<br>') : 'いま組めます'}</p>` : `<p class="small">${goal.mom || goal.dad ? '保存した親がそろっていません。' : '親はまだ決めていません。'}候補を探してみよう。</p>`}
           <div class="actions">${both || !advice ? `<button class="act primary" data-action="goalOpen" data-target="${esc(goal.target)}">${both ? '親と予想を見る' : '候補を探す'}</button>` : ''}${advice}<button class="act ghost" data-action="goalRemove" data-target="${esc(goal.target)}">目標を外す</button></div></div>`;
       }).join('') || '<p class="notice">会いたいモルフを、最初の目標にしよう。</p>'}<button class="act wide" data-action="pairPlanner" data-mode="target">生まれる子から探す</button><button class="act wide" data-action="closeSheet">とじる</button>`);
   }
@@ -2901,7 +2954,7 @@
       const goal = S.breedingGoals.find(g => g.target === t.dataset.target);
       if (!goal) return;
       const parents = S.geckos.some(g => g.id === goal.mom) && S.geckos.some(g => g.id === goal.dad);
-      pairPlan = { mode: parents && t.dataset.mode !== 'target' ? 'parents' : 'target', target: goal.target, mom: goal.mom, dad: goal.dad, limit: PAIR_PAGE, fromTarget: true, rare: false };
+      pairPlan = { mode: parents && t.dataset.mode !== 'target' ? 'parents' : 'target', target: goal.target, mom: goal.mom, dad: goal.dad, limit: PAIR_PAGE, fromTarget: true };
       renderPairPlanner();
     },
     goalRemove(t) { S.breedingGoals = S.breedingGoals.filter(g => g.target !== t.dataset.target); saveNow(); breedingGoalsMenu(); renderView(); },
