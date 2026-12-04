@@ -877,7 +877,8 @@ body.sheet-open { overflow: hidden; }
 .achievement-fold[open] .fold-open { display:inline; }
 
 /* たまごから開くペアリング案内 */
-.pair-plan, .pair-fields, .pair-candidates { display:grid; gap:12px; }
+.pair-plan, .pair-fields, .pair-candidates, .pair-results { display:grid; gap:12px; }
+.pair-candidates:empty { display:none; }
 .pair-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .pair-tabs button { white-space:normal; min-height:48px; }
 .pair-entry p { margin:8px 0; }
@@ -894,6 +895,18 @@ body.sheet-open { overflow: hidden; }
 .pair-help { padding:12px; border-radius:12px; background:var(--surface-2); }
 .pair-plan details summary { cursor:pointer; min-height:32px; }
 .pair-help ol { padding-left:22px; line-height:1.8; }
+.pair-advice { display:grid; gap:10px; padding:10px; border:1px solid var(--line); border-radius:16px; background:var(--surface-2); text-align:left; }
+.pair-advice h4, .pair-advice summary { margin:0; font-size:14px; font-weight:700; }
+.pair-advice summary { cursor:pointer; }
+.pair-advice-card { background:var(--surface); }
+.pair-advice-card > b { overflow-wrap:anywhere; }
+.pair-traits { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; text-align:right; }
+.pair-traits th, .pair-traits td { padding:5px 3px; border-bottom:1px solid var(--line); }
+.pair-traits th { font-weight:400; }
+.pair-traits th:first-child { text-align:left; }
+.pair-traits thead { color:var(--muted); }
+.pair-traits td { white-space:nowrap; }
+.hatch-goal { margin:12px 0; }
 
 /* 全員のお世話をまとめて頼めるペットシッター */
 .sitter-card { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); text-align:left; font:inherit; cursor:pointer; }
@@ -927,6 +940,7 @@ body.sheet-open { overflow: hidden; }
 .favorite-button { width: 44px; min-height: 48px; flex-shrink: 0; color: var(--muted); background: none; border: 0; border-radius: 14px; font-size: 26px; cursor: pointer; }
 .favorite-button[aria-pressed="true"] { color: #9c6900; background: #fff1c5; }
 .goal-card { margin: 12px 0; overflow-wrap: anywhere; }
+.goal-card .actions { flex-wrap:wrap; }
 .pen-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 15px 0; }
 .pen-slot label { min-width: 0; font-weight: 700; }
 .pen-slot select { display: block; width: 100%; min-height: 48px; margin-top: 6px; font: inherit; }

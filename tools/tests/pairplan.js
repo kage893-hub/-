@@ -16,7 +16,18 @@ assert.equal(line.approximate, true); assert.ok(line.p > .7 && line.p < 1);
 assert.deepEqual(G.targetChance(orange, orange, 'ラプター'), line);
 assert.equal(JSON.stringify(orange), original);
 for (const target of G.DEX) { const r = G.targetChance(orange, orange, target.id); assert.ok(Number.isFinite(r.p) && r.p >= 0 && r.p <= 1); }
+// 4つとも境界の中央なら各50%。ブリザードにならない確率75%も掛かる。
+const edgeA = parent({ bliz: 1 }, 68, { spots: 7, head: 9, carrot: 49 });
+const edgeB = parent({ bliz: 1 }, 69, { spots: 8, head: 10, carrot: 50 });
+assert.ok(Math.abs(G.targetChance(edgeA, edgeB, 'SHTCTB').p - 3 / 64) < 1e-7);
+assert.equal(chance({ bliz: 2 }, { bliz: 2 }, 'SHTCTB'), 0);
+const rareA = parent({}, 78, { spots: 23, head: 34, carrot: 57 });
+const rareB = parent({}, 68, { spots: 13, head: 22, carrot: 35 });
+const rareChance = G.targetChance(rareA, rareB, 'SHTCTB').p;
+assert.ok(rareChance > 0.0006 && rareChance < 0.0007);
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const OUT = process.argv[2] || '/tmp/leopa-tests';
+fs.mkdirSync(OUT, { recursive: true });
 (async () => {
  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' });
  try {
@@ -57,7 +68,93 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
   // オスしかいない場合も操作でき、原因を案内する。
   await p.evaluate(() => { const S = __leopaState(); S.geckos = S.geckos.filter(g => g.sex === 'M'); S.selected = S.geckos[0].id; });
   await p.locator('[data-view=eggs]').click(); await p.locator('[data-action=pairPlanner][data-mode=target]').click(); assert.ok((await p.locator('.pair-plan').textContent()).includes('メス')); assert.equal(await p.locator('[data-action=pairFromPlan]').count(), 0);
+  // SHTCTBがすぐには難しいペアでも、次に残したい特徴と実際の親を表示する。
+  await p.evaluate(([a, b]) => {
+   const S = __leopaState(), base = S.geckos[0];
+   S.geckos = [a, b].map((traits, i) => ({ ...structuredClone(base), ...traits, id: 'sht-' + i,
+    name: i ? 'こはく' : 'みかん', sex: i ? 'M' : 'F', growth: i ? 20 : 180, hunger: 90, gravid: null, restUntil: 0 }));
+   S.selected = S.geckos[0].id;
+  }, [rareA, rareB]);
+  await p.locator('#pairPlanTarget').selectOption('SHTCTB');
+  const advice = p.locator('.pair-advice-card').first();
+  assert.match(await p.locator('#pairResults').textContent(), /候補 0組/);
+  assert.match(await advice.textContent(), /いちばん届きにくいのは 頭の斑点/);
+  assert.match(await advice.textContent(), /こはく：まだアダルト/);
+  assert.match(await advice.textContent(), /タンジェリン度70以上を保ちつつ/);
+  assert.match(await advice.textContent(), /ショップで探すなら、頭の斑点が少ないメス/);
+  assert.deepEqual(await advice.locator('tbody tr td:first-of-type').allTextContents(), ['74', '18', '28', '46']);
+  await p.waitForFunction(() => !document.querySelector('#toast').classList.contains('show'));
+  await p.locator('#pairResults > p').first().evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await p.screenshot({ path: OUT + '/shtctb-advice.png', animations: 'disabled' });
+  await p.locator('[data-action=pairPlanRare]').click();
+  assert.equal(await p.locator('.pair-candidates .pair-card').count(), 1);
+  assert.match(await p.locator('.pair-candidates .pair-chance').textContent(), /0\.1%未満/);
+  assert.equal(await p.locator('.pair-candidates [data-action=pairFromPlan]').isDisabled(), true);
+  await advice.locator('[data-action=pairPlanChoose]').click();
+  assert.equal(await p.locator('#pairPlanMom').inputValue(), 'sht-0');
+  assert.equal(await p.locator('#pairPlanDad').inputValue(), 'sht-1');
+  await p.locator('[data-action=goalSave]').click();
+  await p.locator('#sheetBody [data-action=breedingGoals]').click();
+  await p.locator('[data-action=goalOpen][data-mode=target]').click();
+  assert.equal(await p.locator('#pairPlanTarget').inputValue(), 'SHTCTB');
+  // 同じ個体でも成長後の状態を反映する。ひらがなでも表と説明を読める。
+  await p.evaluate(() => { const S = __leopaState(); S.geckos[1].growth = 180; S.kids = true; LKids.set(true); });
+  await p.locator('[data-action=pairPlanRare]').click();
+  assert.equal(await p.locator('.pair-candidates [data-action=pairFromPlan]').isEnabled(), true);
+  await p.waitForFunction(() => document.querySelector('.pair-advice-card').textContent.includes('あたまのてんてん'));
+  assert.ok(!/[一-龯]/.test(await advice.textContent()));
+  assert.ok(await p.locator('.pair-plan').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await p.evaluate(() => {
+   const S = __leopaState(); S.kids = false; LKids.set(false); S.geckos.forEach(g => g.genes.bliz = 2);
+  });
+  await p.locator('#pairPlanTarget').selectOption('タンジェリン');
+  await p.locator('#pairPlanTarget').selectOption('SHTCTB');
+  assert.equal(await advice.count(), 0);
+  assert.match(await p.locator('.pair-advice').textContent(), /どちらもブリザード/);
+  await p.locator('[data-action=pairPlanShop]').click();
+  await p.locator('[data-view=eggs]').click();
+  await p.evaluate(() => {
+   const S = __leopaState(), { genes, tang, poly } = S.geckos[0];
+   S.eggs = [{ id: 'sht-hatch', hatchAt: Date.now() - 1, laidAt: Date.now() - 10000,
+    genes: { ...genes, bliz: 0 }, tang, poly, sex: 'F', gen: 2, mom: 'みかん', dad: 'こはく', temp: 29.5 }];
+  });
+  await p.locator('[data-view=dex]').click();
+  await p.locator('[data-view=eggs]').click();
+  await p.locator('[data-action=hatch][data-id=sht-hatch]').click();
+  await p.locator('.hatch-goal summary').click();
+  assert.deepEqual(await p.locator('.hatch-goal tbody tr td:first-of-type').allTextContents(), ['78', '23', '34', '57']);
+  await p.locator('#renameForm button[type=submit]').click();
+  assert.equal(await p.evaluate(() => __leopaState().breedingGoals.find(g => g.target === 'SHTCTB').achievedAt), 0);
+
+  // 500匹でも画面を先に出し、モルフを切り替えると前の検索結果が混じらない。
+  await p.locator('[data-view=eggs]').click();
+  const firstPaintMs = await p.evaluate(() => {
+   const S = __leopaState(), base = S.geckos[0]; S.cases = 500;
+   S.geckos = Array.from({ length: 500 }, (_, i) => ({ ...structuredClone(base), id: 'large-' + i, name: 'レオパ' + i,
+    sex: i % 2 ? 'M' : 'F', growth: 180, genes: LeopaGenetics.normGenes({ snow: i % 3, alb: (i >> 1) % 3 }),
+    tang: 45 + i % 56, poly: { ...base.poly, spots: i % 64, head: (i * 7) % 65, carrot: (i * 13) % 101 } }));
+   S.selected = S.geckos[0].id;
+   const start = performance.now();
+   document.querySelector('[data-action=pairPlanner][data-mode=target]').click();
+   const el = document.querySelector('#pairPlanTarget');
+   el.value = 'SHTCTB'; el.dispatchEvent(new Event('change', { bubbles: true }));
+   assertPending();
+   const latest = document.querySelector('#pairPlanTarget');
+   const ms = performance.now() - start;
+   latest.value = 'タンジェリン'; latest.dispatchEvent(new Event('change', { bubbles: true }));
+   assertPending();
+   return ms;
+   function assertPending() {
+    if (!document.querySelector('#pairResults [role=status]')) throw new Error('検索中に結果を待って画面が止まる');
+   }
+  });
+  await p.locator('#pairResults').getByText('候補 62500組', { exact: true }).waitFor();
+  assert.equal(await p.locator('.pair-candidates .pair-card').count(), 6);
+  assert.match(await p.locator('.pair-candidates .pair-chance').first().textContent(), /タンジェリンの予想/);
+  await p.locator('[data-action=pairPlanMore]').click();
+  assert.equal(await p.locator('.pair-candidates .pair-card').count(), 12);
+  assert.equal(await p.locator('#pairResults [role=status]').count(), 0);
   assert.deepEqual(errors, []);
-  console.log('逆引きの遺伝確率・目安・30匹225組・条件の再確認・卵から開始・保存・ひらがな・親不足 OK ' + JSON.stringify({ approximateMs })); console.log('[]');
+  console.log('逆引き・交配・保存・SHTCTBのおすすめ・孵化・ひらがな・500匹62500組・切り替え・再表示 OK ' + JSON.stringify({ approximateMs, firstPaintMs })); console.log('[]');
  } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
