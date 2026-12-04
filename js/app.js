@@ -2395,7 +2395,7 @@
     const now = Date.now();
     const temp = TEMPS.find(t => t.t === S.incTemp) || TEMPS[1];
     const gravids = S.geckos.filter(g => g.gravid);
-    const full = !canLayClutch(), price = incubatorPrice();
+    const full = !canLayClutch();
     const box = S.layBox || [], marked = box.length && box.every(e => e.marked);
     const layCard = box.length ? `<div class="card laybox">
         <b>産卵床に卵が ${box.length}こ あります</b>
@@ -2423,8 +2423,6 @@
       <button class="act wide" data-action="breedingGoals">保存した繁殖の目標（${S.breedingGoals.length}/5）</button>
       ${layCard}
       <h2 class="h2">インキュベーター <small class="muted">${S.eggs.length} / ${S.incubatorSlots}</small></h2>
-      ${S.incubatorSlots < INCUBATOR_MAX ? `<button class="act wide" data-action="incubatorUpgrade" ${S.coins < price ? 'disabled' : ''}>卵の枠を${INCUBATOR_STEP}つ増やす（${price.toLocaleString('ja-JP')}コイン）</button>
-        ${S.coins < price ? '<p class="muted small">コインが足りません。</p>' : ''}` : `<p class="muted small">卵を最大の${INCUBATOR_MAX}こまで入れられます。</p>`}
       <div class="card">
         <div class="label" id="tempLabel">温度（次に産まれる卵から）</div>
         <div class="seg" role="radiogroup" aria-labelledby="tempLabel">${TEMPS.map(t => `<button role="radio" aria-checked="${t.t === S.incTemp}" class="${t.t === S.incTemp ? 'on' : ''}" data-action="temp" data-t="${t.t}"><b>${t.label}</b><small>${t.note}</small></button>`).join('')}</div>
@@ -2641,7 +2639,9 @@
           <span class="row-side price">${CALC.price}</span>
         </button></div>`,
       interior: () => `<div class="shop-tabs two interior-switch" role="group" aria-label="インテリアの種類"><button class="${interiorSection === 'decor' ? 'on' : ''}" data-action="interiorSection" data-section="decor" aria-pressed="${interiorSection === 'decor'}">家具</button><button class="${interiorSection === 'cage' ? 'on' : ''}" data-action="interiorSection" data-section="cage" aria-pressed="${interiorSection === 'cage'}">ケース</button></div>${interiorSection === 'cage' ? cageShop() : interiorShop()}`,
-      other: () => `${studyCard()}${speedShop()}${sitterCard(now)}
+      other: () => {
+        const price = incubatorPrice(), canAfford = S.coins >= price;
+        return `${studyCard()}${speedShop()}${sitterCard(now)}
       <h3 class="h3">ケース <small class="muted">${S.geckos.length} / ${S.cases} 使用中</small></h3>
       <div class="list">
         <button class="row" data-action="buyCase" ${S.cases >= CASE_MAX || S.coins < casePrice() ? 'disabled' : ''}>
@@ -2649,8 +2649,14 @@
           ${S.cases >= CASE_MAX ? '' : `<span class="row-side price">${casePrice()}</span>`}
         </button>
       </div>
+      <h3 class="h3">インキュベーター <small class="muted">卵${S.incubatorSlots}こまで</small></h3>
+      ${S.incubatorSlots < INCUBATOR_MAX ? `<button class="row" data-action="incubatorUpgrade" ${canAfford ? '' : 'disabled'}>
+          <span class="row-main"><b>卵の枠を${INCUBATOR_STEP}つ増やす</b><small>${canAfford ? `最大${INCUBATOR_MAX}こまで` : 'コインが足りません'}</small></span>
+          <span class="row-side price">${price.toLocaleString('ja-JP')}<span class="sr">コイン</span></span>
+        </button>` : `<p class="muted small">卵を最大の${INCUBATOR_MAX}こまで入れられます。</p>`}
       <h3 class="h3">せってい</h3>
-      <div class="danger-zone">${isStandalone() || inFrame ? '' : '<button class="act ghost sm" data-action="installMenu">ホーム画面に追加</button>'}<button class="act ghost sm" data-action="giftMenu">ギフトコード</button><button class="act ghost sm" data-action="usageTerms">利用条件</button><button class="act ghost sm" data-action="credits">素材のクレジット</button><button class="act ghost sm" data-action="notifyMenu">おしらせ通知</button><button class="act ghost sm" data-action="backup">セーブデータの控え</button><button class="act ghost sm" data-action="resetMenu">はじめからあそぶ</button></div>`,
+      <div class="danger-zone">${isStandalone() || inFrame ? '' : '<button class="act ghost sm" data-action="installMenu">ホーム画面に追加</button>'}<button class="act ghost sm" data-action="giftMenu">ギフトコード</button><button class="act ghost sm" data-action="usageTerms">利用条件</button><button class="act ghost sm" data-action="credits">素材のクレジット</button><button class="act ghost sm" data-action="notifyMenu">おしらせ通知</button><button class="act ghost sm" data-action="backup">セーブデータの控え</button><button class="act ghost sm" data-action="resetMenu">はじめからあそぶ</button></div>`;
+      },
     };
     setHTML($('#view-shop'), `<h2 class="h2">ショップ</h2>${tabs}${(sec[tab] || sec.leopa)()}`);
     if (tab === 'interior') fillThumbs();

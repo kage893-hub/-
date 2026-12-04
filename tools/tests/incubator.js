@@ -18,12 +18,20 @@ fs.mkdirSync(OUT, { recursive: true });
     await page.goto(process.env.BASE || 'http://localhost:8123');
     await require('./start.js')(page);
     const eggs = page.locator('[data-view=eggs]');
-    const upgrade = page.locator('[data-action=incubatorUpgrade]');
+    const shop = page.locator('[data-view=shop]');
+    const other = page.locator('#view-shop [data-action=shopTab][data-tab=other]');
+    const openUpgrades = async () => { await shop.click(); await other.click(); };
+    const upgrade = page.locator('#view-shop [data-action=incubatorUpgrade]');
     const buy = page.locator('[data-action=buyIncubatorUpgrade]');
     const sheet = page.locator('#sheetBody');
     const account = () => page.evaluate(() => { const s = __leopaState(); return [s.incubatorSlots, s.coins]; });
     await eggs.click();
     assert.match(await page.locator('#view-eggs h2').allTextContents().then(parts => parts.join(' ')), /0 \/ 12/);
+    assert.equal(await page.locator('#view-eggs [data-action=incubatorUpgrade]').count(), 0);
+    await shop.click();
+    await page.locator('#view-shop [data-action=shopTab][data-tab=food]').click();
+    assert.equal(await upgrade.count(), 0);
+    await other.click();
     assert.equal(await upgrade.isDisabled(), true);
 
     // 保存済みの卵と産卵床の卵が一緒に上限に達した、拡張前のセーブを読み込む。
@@ -45,6 +53,10 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.match(await page.locator('#view-eggs').textContent(), /インキュベーターが空くのを待っています/);
     assert.match(await page.evaluate(() => incubatorTest.statusOf(__leopaState().geckos[0], Date.now()).text), /満杯/);
 
+    await openUpgrades();
+    await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('show'));
+    await upgrade.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: OUT + '/incubator-shop.png', animations: 'disabled' });
     await upgrade.click();
     assert.deepEqual(await account(), [12, 15000]);
     assert.match(await sheet.textContent(), /12こ → 14こ/);
@@ -68,6 +80,8 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.deepEqual(await account(), [14, 14500]);
     assert.equal(await buy.count(), 0);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('leopa-together-v1')).incubatorSlots), 14);
+    assert.match(await upgrade.locator('.price').textContent(), /1,000/);
+    await eggs.click();
     await page.evaluate(() => incubatorTest.tick());
     assert.equal(await page.evaluate(() => __leopaState().layBox.length), 4);
     await page.locator('[data-action=eggMark]').click();
@@ -79,6 +93,7 @@ fs.mkdirSync(OUT, { recursive: true });
     await eggs.click();
     assert.deepEqual(await account(), [14, 14500]);
     assert.equal(await page.locator('.egg-card').count(), 14);
+    await openUpgrades();
     await page.evaluate(() => { __leopaState().kids = true; incubatorTest.renderView(); });
     await upgrade.click();
     await page.waitForFunction(() => document.querySelector('#sheetBody h3').textContent.includes('ひろげますか'));
@@ -96,9 +111,10 @@ fs.mkdirSync(OUT, { recursive: true });
       coins -= price;
       assert.deepEqual(await account(), [slots, coins]);
     }
-    assert.match(await page.locator('#view-eggs').textContent(), /最大の24こ/);
+    assert.match(await page.locator('#view-shop').textContent(), /最大の24こ/);
     assert.equal(await upgrade.count(), 0);
     // 残り1枠では産卵を待ち、もう1枠が空いたら産卵と卵の移動ができる。
+    await eggs.click();
     await page.evaluate(() => {
       const s = __leopaState(), [mom, dad] = s.geckos;
       while (s.eggs.length < 23) s.eggs.push({ ...s.eggs[0], id: 'extra-' + s.eggs.length });
@@ -113,7 +129,7 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.equal(await page.locator('.egg-card').count(), 24);
     assert.deepEqual(await account(), [24, 4500]);
     assert.deepEqual(errors, []);
-    console.log('インキュベーターの旧セーブ・購入確認・残高・連打・全価格・24枠上限・産卵待ちと卵の移動・再読み込み・ひらがな OK');
+    console.log('ショップのそのほかでインキュベーター拡張・購入確認・残高・全価格・24枠上限・卵の移動・旧セーブ・ひらがな OK');
     console.log('[]');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
