@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const G = require('../../js/genetics.js');
 const out = process.argv[2] || '/tmp/leopa-tests';
-const hiddenNames = ['？？？①', '？？？②', '？？？③', '？？？④'];
+const hiddenNames = ['？？？①', '？？？②', '？？？③', '？？？④', '？？？⑤'];
 const hatchMorphs = G.SECRET_MORPHS.filter(m => m.geneTest);
 fs.mkdirSync(out, { recursive: true });
 
@@ -96,7 +96,7 @@ assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(
     assert.equal(await select.locator('option').count(), G.DEX.length); await close();
     assert.doesNotMatch(await hatch('last-ordinary'), /レインボープリズム/);
     await close(); await tab('dex');
-    assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=false]').count(), 4);
+    assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=false]').count(), hiddenNames.length);
     const undiscovered = await p.locator('#secretDex').innerText();
     assert.deepEqual(await p.locator('#secretDex .secret-dex-entry h4').allTextContents(), hiddenNames);
     assert.match(undiscovered, /90以上/); assert.match(undiscovered, /95以上/);

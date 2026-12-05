@@ -124,6 +124,10 @@
     return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0%" y1="0%" ${direction}>${stops.map(([at, color]) => `<stop offset="${at}" stop-color="${color}"/>`).join('')}</linearGradient>`;
   }
   function secretPattern(c) {
+    if (c.secret === 'phoenix') {
+      const veins = 'M49 16l-4 15 9 14-8 14 7 16-8 16 9 13-6 20 6 12-6 17 3 34M45 31l-8 10-4 14 8 14-9 12 8 19-6 13 8 17-4 13 11 12M51 37l10 10-5 14 11 15-9 18 8 12-9 14 7 13-12 14M46 60l-7-4-9 5m25 44 10-6 8 3m-24 20-8-6-10 6m23 16 11 10';
+      return `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${veins}" stroke="#8B3027" stroke-width="3.7"/><path d="${veins}" stroke="#FF752F" stroke-width="1.8"/><path d="${veins}" stroke="#FFE19D" stroke-width=".6"/></g>`;
+    }
     const rand = prng(84219), count = c.secret === 'stardust' ? 82 : 34;
     let out = '';
     for (let i = 0; i < count; i++) {

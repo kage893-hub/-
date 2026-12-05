@@ -851,6 +851,7 @@ body.sheet-open { overflow: hidden; }
 [data-secret-art="gold"] { --secret-light: #FDD485; --secret-mid: #583620; --secret-dark: #221612; }
 [data-secret-art="prism"] { --secret-light: #C4EEFF; --secret-mid: #3A4465; --secret-dark: #202236; }
 [data-secret-art="stardust"] { --secret-light: #BED3FF; --secret-mid: #465475; --secret-dark: #222C49; }
+[data-secret-art="phoenix"] { --secret-light: #FFC084; --secret-mid: #633327; --secret-dark: #221820; }
 [data-secret-art] {
   background: radial-gradient(ellipse at 52% 45%, var(--secret-mid), var(--secret-dark) 85%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--secret-light) 26%, transparent);
@@ -868,6 +869,44 @@ body.sheet-open { overflow: hidden; }
 .secret-reveal .eyebrow { margin: 2px 0 0; }
 .secret-reveal .secret-hint { max-width: 27em; margin: 0; }
 .hatch3d[data-secret-art] { animation: secret-arrive .45s ease-out both; }
+.hatch3d.phoenix-hatching {
+  background: radial-gradient(ellipse at 50% 83%, #AB492A, #4C2529 39%, #261A25 66%, #181523);
+}
+.phoenix-performing .fx3d::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 57%, transparent 34%, #35121F62 100%);
+  animation: phoenix-vignette 5.85s ease both;
+}
+.act.phoenix-replay {
+  margin-block: 6px 2px; border-color: #B64823; color: #FFF6E2;
+  background: linear-gradient(106deg, #57252A, #9A3820 58%, #AA4724);
+  box-shadow: 0 2px 0 #5B2A25;
+}
+.lineage-note { margin: 5px 0; color: var(--muted); }
+.phoenix-reveal .reveal-art { box-shadow: inset 0 0 0 1px #D98D5C8C, 0 3px 15px #682D2435; }
+.phoenix-fallback {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 82%, #A34927, #4B242C 44%, #201825 90%);
+}
+.phoenix-fallback .muted { color: #FFDAA9; }
+.phoenix-fallback::before, .phoenix-fallback::after {
+  content: ""; position: absolute; width: 62%; height: 72%; z-index: -1; top: 5%;
+  background: linear-gradient(20deg, #FFFFFF, #FFDA80 33%, #FF6A2C 68%, #BB291F 97%);
+  clip-path: polygon(3% 8%, 31% 31%, 29% 16%, 49% 40%, 47% 26%, 69% 50%, 83% 50%, 100% 74%, 78% 85%, 67% 75%, 58% 82%, 52% 66%, 42% 70%, 33% 50%, 21% 48%);
+  filter: drop-shadow(0 0 8px #F86B38);
+  animation: phoenix-paper-wing 1.15s .85s ease-out both;
+}
+.phoenix-fallback::before { left: -10%; transform-origin: 100% 72%; }
+.phoenix-fallback::after { right: -10%; scale: -1 1; transform-origin: 0% 72%; }
+@keyframes phoenix-vignette { 0%, 100% { opacity: 0; } 38%, 75% { opacity: 1; } }
+@keyframes phoenix-paper-wing {
+  0% { opacity: 0; transform: scale(.35); }
+  35%, 70% { opacity: 1; transform: scale(1); }
+  100% { opacity: .18; transform: scale(1.14); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .phoenix-performing .fx3d::before, .phoenix-fallback::before, .phoenix-fallback::after { animation: none; opacity: .2; }
+}
 @keyframes secret-arrive { from { filter: brightness(.84); } to { filter: brightness(1); } }
 @keyframes secret-afterglow { from { opacity: 0; transform: scale(.92); } 32% { opacity: .91; } to { opacity: .32; transform: scale(1.04); } }
 

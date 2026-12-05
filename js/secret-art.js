@@ -21,6 +21,12 @@
       background: '#3C486C', light: '#ADCFFF', particles: ['#E6F5FF', '#92D2FF', '#CDADFF', '#FFF1C6'],
       ramp: [[0, '#111932'], [0.27, '#19254B'], [0.44, '#27305E'], [0.63, '#494583'], [0.83, '#7783C6'], [1, '#B4D8F7']],
     },
+    phoenix: {
+      secret: 'phoenix', base: '#29232A', tail: '#41252A', outline: '#1A121A', claw: '#FF823F',
+      eye: '#FFB649', pupil: '#1D0B0D', front: '#3D262A', rear: '#33252A',
+      background: '#322025', light: '#FF9B55', particles: ['#FFF2CA', '#FFD18A', '#FF9239', '#D7422A'],
+      ramp: [[0, '#160F18'], [0.24, '#33252C'], [0.58, '#4F3537'], [0.80, '#2A242C'], [1, '#160F18']],
+    },
   };
   const palette = id => Object.hasOwn(palettes, id) ? palettes[id] : undefined;
 
@@ -125,7 +131,70 @@
     ctx.fillRect(x - radius * 2.5, y - radius * 2.5, radius * 5, radius * 5);
     ray(ctx, x, y, radius, radius * 1.28, '#ECF9FF');
   }
+  function phoenixSkin() {
+    const w = 512, h = 1024, diffuse = canvas(w, h), light = canvas(w, h);
+    const ctx = diffuse.getContext('2d'), emit = light.getContext('2d'), random = randomFrom(601597);
+    const mass = tileNoise(14, 29, random), scales = tileNoise(78, 156, random), grains = tileNoise(148, 230, random);
+    const image = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w, v = y / h;
+      const shale = 22 * mass(u, v) + 11 * scales(u, v) + 6 * grains(u, v);
+      const wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * u);
+      const i = 4 * (y * w + x);
+      image.data[i] = 13 + shale + 7 * wave;
+      image.data[i + 1] = 11 + shale * .71;
+      image.data[i + 2] = 16 + shale * .79;
+      image.data[i + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    emit.fillStyle = '#000'; emit.fillRect(0, 0, w, h);
+    const veins = [
+      [[.51,.02],[.45,.11],[.55,.21],[.46,.30],[.55,.41],[.49,.49],[.55,.60],[.44,.69],[.51,.79],[.46,.87],[.50,.99]],
+      [[.39,.09],[.26,.17],[.32,.28],[.22,.39],[.34,.49],[.24,.61],[.36,.72],[.32,.82],[.46,.89]],
+      [[.58,.08],[.72,.16],[.65,.29],[.76,.40],[.66,.53],[.78,.62],[.67,.72],[.65,.84],[.48,.91]],
+    ];
+    const tributaries = [
+      [[.45,.11],[.30,.09],[.21,.06]], [[.55,.21],[.67,.23],[.81,.21]], [[.46,.30],[.36,.35],[.18,.31]],
+      [[.55,.41],[.63,.44],[.79,.46],[.87,.41]], [[.34,.49],[.16,.51],[.09,.56]], [[.49,.49],[.40,.53],[.31,.55]],
+      [[.55,.60],[.64,.61],[.73,.57]], [[.24,.61],[.14,.66],[.17,.72]], [[.67,.72],[.81,.77],[.85,.73]],
+      [[.44,.69],[.35,.66],[.28,.68]], [[.36,.72],[.38,.76],[.50,.81]], [[.51,.79],[.62,.78],[.71,.81]],
+    ];
+    // 太い溶岩の道を細い割れ目につなぎ、うろこの縁に焦げと照り返しを描く。
+    function fracture(points, width) {
+      const path = new Path2D();
+      path.moveTo(points[0][0] * w, points[0][1] * h);
+      for (let i = 1; i < points.length; i++) {
+        const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+        for (let j = 1; j <= 6; j++) {
+          const t = j / 6, jag = j === 6 ? 0 : (random() - .5) * width * 1.25;
+          path.lineTo(lerp(x0, x1, t) * w + jag, lerp(y0, y1, t) * h + jag * .72);
+        }
+      }
+      function stroke(target, tint, size) {
+        target.lineCap = 'round'; target.lineJoin = 'round';
+        target.strokeStyle = tint; target.lineWidth = width * size; target.stroke(path);
+      }
+      stroke(ctx, '#0E0B12', 2.12);
+      stroke(ctx, '#3D1E26', 1.68);
+      stroke(ctx, '#912C20', 1.0);
+      stroke(ctx, '#E55D28', .61);
+      stroke(ctx, '#FFA85C', .22);
+      stroke(emit, '#4C110B', 1.35);
+      stroke(emit, '#BD2C10', .91);
+      stroke(emit, '#FF7928', .55);
+      stroke(emit, '#FFE7A9', .22);
+    }
+    veins.forEach((points, i) => fracture(points, i === 0 ? 10.2 : 7.8));
+    tributaries.forEach(points => fracture(points, 3.7 + 2.6 * random()));
+    for (let i = 0; i < 340; i++) {
+      const x = w * (.21 + .58 * random()), y = h * (.03 + .93 * random()), r = .5 + 1.6 * random();
+      ctx.fillStyle = i % 3 ? '#7F362F' : '#B75431'; oval(ctx, x, y, r, r * .66);
+      if (i % 7 === 0) { emit.fillStyle = '#CC3C14'; oval(emit, x, y, r, r * .72); }
+    }
+    return { diffuse, light };
+  }
   function makeSkin(pal) {
+    if (pal.secret === 'phoenix') return phoenixSkin();
     const W = 512, H = 1024;
     const diffuse = canvas(W, H), light = canvas(W, H);
     const ctx = diffuse.getContext('2d'), emit = light.getContext('2d');

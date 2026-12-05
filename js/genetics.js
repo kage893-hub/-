@@ -288,6 +288,13 @@
     condition: '体格の大きいスーパージャイアント同士を選び、大型化を5段階まで進める。その子をアダルトまで育て、卵の重さを除いた体重が150gをこえると発見できる。',
     hint: '土俵ケージで雲竜型と不知火型の土俵入りを披露します。横綱のまわし・化粧廻し・大銀杏で装うことができます。',
   };
+  const PHOENIX_SOURCES = Object.freeze({ gold: 1, prism: 2, stardust: 4 });
+  const PHOENIX = {
+    id: 'phoenix', slot: '⑤', name: 'フェニックス', generation: 10, chance: 0.30,
+    requires: ['gold', 'prism', 'stardust', YOKOZUNA.id],
+    condition: '「？？？①」〜「？？？④」を発見する。①・②・③のうち異なる2種を掛け合わせ、血統を子孫につなぐ。2種以上の血統を持つ第10世代以降の卵から、1こにつき30%で生まれる。',
+    hint: '黒曜石のようなうろこの割れ目を、白熱した炎が頭から尾へ流れます。ケージで大きな炎の翼を広げます。',
+  };
   const SECRET_MORPHS = [
     { id: 'gold', slot: '①', name: 'ルミナゴールド',
       condition: 'SHTCTB同士から、次の条件をすべて満たすSHTCTBをふ化させる。', traits: goldTraits,
@@ -303,10 +310,27 @@
       hint: '深い紺色に、青紫の天の川と小さな星の光が浮かびます。',
       parentHint: 'まずブラックナイトとギャラクシーで、オスとメスのペアをそろえましょう。',
       geneTest: galaxyGenes, parentRule: (mom, dad) => (night(mom) && galaxy(dad)) || (night(dad) && galaxy(mom)) },
-    YOKOZUNA,
+    YOKOZUNA, PHOENIX,
   ];
   const secretMorph = id => id ? SECRET_MORPHS.find(m => m.id === id) : undefined;
   const targetEntry = id => DEX.find(d => d.id === id) || secretMorph(id);
+  const phoenixLine = g => (Number.isInteger(g?.phoenixLine) && g.phoenixLine >= 0 && g.phoenixLine <= 7 ? g.phoenixLine : 0) |
+    (Object.hasOwn(PHOENIX_SOURCES, g?.secretMorph) ? PHOENIX_SOURCES[g.secretMorph] : 0);
+  const phoenixKinds = line => (line & 1) + ((line >> 1) & 1) + ((line >> 2) & 1);
+  const phoenixReady = discoveries => PHOENIX.requires.every(id => !!discoveries?.[id]);
+  const phoenixChance = (gen, line, discoveries) => phoenixReady(discoveries) && gen >= PHOENIX.generation && phoenixKinds(line) >= 2 ? PHOENIX.chance : 0;
+  const childGeneration = (mom, dad) => Math.max(mom?.gen || 1, dad?.gen || 1) + 1;
+  function phoenixEggRoll(egg) {
+    if (Number.isFinite(egg.phoenixRoll) && egg.phoenixRoll >= 0 && egg.phoenixRoll < 1) return egg.phoenixRoll;
+    // 更新前に産まれた卵も、同じ卵なら読み直すたびに同じ結果にする。
+    let h = 2166136261;
+    for (const ch of `${egg.id}|${egg.laidAt || 0}|${egg.pmom?.seed || 0}|${egg.pdad?.seed || 0}`) {
+      h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    }
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
   const secretOffspring = (m, g) => m.geneTest(g.genes) && meetsTraits(g, m.traits);
   // 繁殖予想と孵化で、親・子の遺伝子・見た目の条件を共用する。
   const secretBirth = (g, mom, dad) => SECRET_MORPHS.find(m =>
@@ -409,7 +433,7 @@
   function targetModel(id) {
     if (targetModels.has(id)) return targetModels.get(id);
     const entry = targetEntry(id);
-    if (!entry || entry === YOKOZUNA) return null;
+    if (!entry || entry === YOKOZUNA || entry === PHOENIX) return null;
     const traits = entry.traits || [], traitChances = traits.map(traitOdds);
     const referencePoly = P({});
     const genetic = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
@@ -430,14 +454,16 @@
     targetModels.set(id, model);
     return model;
   }
-  function targetChance(mom, dad, id) {
+  function targetChance(mom, dad, id, discoveries) {
+    if (id === PHOENIX.id) return { p: phoenixChance(childGeneration(mom, dad), phoenixLine(mom) | phoenixLine(dad), discoveries), approximate: false };
     const model = targetModel(id);
     return model ? { p: model.chance(mom, dad), approximate: model.approximate } : { p: 0, approximate: false };
   }
 
   const api = {
     LOCI, POLY, TANG_HIGH, TANG_MID, THRESH: T, DEX,
-    SECRET_MORPHS, YOKOZUNA, secretMorph, secretBirth, targetEntry, dexComplete,
+    SECRET_MORPHS, YOKOZUNA, PHOENIX, PHOENIX_SOURCES, secretMorph, secretBirth, targetEntry, dexComplete,
+    phoenixLine, phoenixKinds, phoenixReady, phoenixChance, phoenixEggRoll, childGeneration,
     morphName, mendelName, lineTokens, isGalaxy, hets, locusDist, breed, forecast, targetChance, targetModel, traitValue, traitCenter, normGenes, normPoly, randomPoly, dexMatches,
   };
   root.LeopaGenetics = api;

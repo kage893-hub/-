@@ -8,6 +8,7 @@
   const A = window.LeopaArt;
   const L3 = window.Leopa3D;
   const YOKOZUNA = G.YOKOZUNA;
+  const PHOENIX = G.PHOENIX;
   const SUMO_WEAR = [['tsuna', '横綱のまわし'], ['kesho', '化粧廻し'], ['oicho', '大銀杏']];
   const DOHYO_FORMS = [['unryu', '雲竜型'], ['shiranui', '不知火型']];
 
@@ -311,7 +312,7 @@
       s.coins += coins;
       s.clinicApology = { visits, coins, at: Date.now(), announced: false };
     }
-    window.LeopaFamily.sync(s);
+    window.LeopaFamily.restorePhoenixLines(s);
     return s;
   }
   // 保存は操作が落ちついてからまとめて1回（アプリを閉じるときはすぐ保存）
@@ -410,9 +411,11 @@
   // 家系図用：親の情報を写しておく（里親に出したあとでもたどれるように）。祖父母までで止める
   function snap(g, depth) {
     if (!g) return null;
+    const blood = G.phoenixLine(g);
     return {
       id: g.id, name: g.name, sex: g.sex, genes: Object.assign({}, g.genes), tang: g.tang, poly: Object.assign({}, g.poly), seed: g.seed, gen: g.gen,
       ...(g.secretMorph ? { secretMorph: g.secretMorph } : {}),
+      ...(blood ? { phoenixLine: blood } : {}),
       ...(giantOf(g) === 2 ? { growth: g.growth, giantLine: giantLineOf(g) } : {}),
       parents: depth > 0 && g.parents ? { mom: trimSnap(g.parents.mom, depth - 1), dad: trimSnap(g.parents.dad, depth - 1) } : null,
     };
@@ -594,6 +597,8 @@
     const dad = g.gravid.dad;
     const temp = TEMPS.find(t => t.t === S.incTemp) || TEMPS[1];
     const giantLine = childGiantLine(g, dad);
+    const blood = G.phoenixLine(g) | G.phoenixLine(dad), gen = G.childGeneration(g, dad);
+    const drawPhoenix = gen >= PHOENIX.generation && G.phoenixKinds(blood) >= 2;
     for (let i = 0; i < 2; i++) {
       const child = G.breed(g, dad);
       // 産んだ卵はまず産卵床に。しるしをつけてからインキュベーターへ移す
@@ -601,8 +606,10 @@
         id: 'e' + (S.nextId++), genes: child.genes, tang: child.tang, poly: child.poly,
         sex: Math.random() < temp.pMale ? 'M' : 'F', temp: temp.t,
         ...(giantLine ? { giantLine } : {}),
+        ...(blood ? { phoenixLine: blood } : {}),
+        ...(drawPhoenix ? { phoenixRoll: Math.random() } : {}),
         laidAt: now, hatchAt: now + realDays(temp.days), mom: g.name, dad: dad.name, pmom: snap(g, 1), pdad: trimSnap(Object.assign({ sex: 'M' }, dad), 1),
-        gen: Math.max(g.gen, dad.gen || 1) + 1,
+        gen,
       });
     }
     g.gravid = null;
@@ -781,6 +788,7 @@
       onHandling: type => onHandling(type),
       onPairing: ev => onPairing(ev),
       onDohyoBeat: sfx,
+      onPhoenixBeat: sfx,
       onObserve: on => syncObserveControls(on),
       onExplore: walkProgress,
     });
@@ -1068,6 +1076,8 @@
 
   const PAIR_PAGE = 6, SHTCTB = 'SHTCTB', PAIR_MIN_CHANCE = 0.001;
   const secretGoalName = m => S.secretDex[m.id] ? m.name : `？？？${m.slot}`;
+  const phoenixLineText = line => Object.keys(G.PHOENIX_SOURCES).filter(id => line & G.PHOENIX_SOURCES[id]).map(id => G.secretMorph(id).slot).join('・');
+  const phoenixLineNote = g => G.phoenixLine(g) && G.dexComplete(S.dex) ? `<p class="lineage-note small">受け継いだ血統 ${phoenixLineText(G.phoenixLine(g))}</p>` : '';
   function breedingTarget(id) {
     const entry = G.targetEntry(id);
     if (!entry?.slot) return entry;
@@ -1292,6 +1302,41 @@
       ${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">いまペアリングできるスーパージャイアントのオスとメスがそろうと、おすすめが見られます。</p>';
     return `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${card}</section>`;
   }
+  function phoenixMissing() {
+    return PHOENIX.requires.filter(id => !S.secretDex[id]).map(id => secretGoalName(G.secretMorph(id))).join('・');
+  }
+  function phoenixForecastHTML(gen, blood, eligible) {
+    const line = phoenixLineText(blood), missing = eligible ? '' : phoenixMissing();
+    return `<p class="small lineage-note">子は第${gen}世代${line ? ` ・ 血統 ${line}` : ''}</p>${eligible
+      ? `<div class="pair-chance"><span>${esc(secretGoalName(PHOENIX))}の予想</span><b>卵1こあたり ${pairPercent(PHOENIX.chance)}</b></div>`
+      : `<p class="muted small">${missing ? `先に ${missing} を発見しましょう。` : G.phoenixKinds(blood) < 2
+        ? '異なる血統を受け継いだお相手をえらびましょう。' : `血統を受け継いだ子を次の親にして、第${PHOENIX.generation}世代を目指しましょう。`}</p>`}`;
+  }
+  function phoenixPairAdvice(moms, dads, now) {
+    const missing = phoenixMissing();
+    if (missing) return `<p class="notice">先に ${missing} を発見しましょう。</p>`;
+    const ready = list => list.filter(g => !pairBlock(g, now)).map(g => ({ g, blood: G.phoenixLine(g) }));
+    const females = ready(moms), males = ready(dads), direct = [], near = [];
+    let count = 0;
+    const closer = (a, b) => b.kinds - a.kinds || b.gen - a.gen;
+    for (const m of females) for (const d of males) {
+      const blood = m.blood | d.blood;
+      if (!blood) continue;
+      const kinds = G.phoenixKinds(blood), gen = G.childGeneration(m.g, d.g);
+      if (kinds >= 2 && gen >= PHOENIX.generation) {
+        if (++count <= pairPlan.limit) direct.push({ mom: m.g, dad: d.g, gen, blood });
+      } else if (near.length < 3 || kinds > near[2].kinds || kinds === near[2].kinds && gen > near[2].gen) {
+        near.push({ mom: m.g, dad: d.g, gen, blood, kinds });
+        near.sort(closer);
+        if (near.length > 3) near.pop();
+      }
+    }
+    const rows = count ? direct : near;
+    const cards = rows.map(({ mom, dad, gen, blood }) => `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${phoenixForecastHTML(gen, blood, !!count)}
+      <button class="act ghost" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button>${pairStartHTML(mom, dad, now)}</div>`).join('');
+    if (count) return `<p class="small"><b>候補 ${count}組</b></p><div class="pair-candidates">${cards}</div>${count > pairPlan.limit ? '<button class="act wide" data-action="pairPlanMore">ほかの候補も見る</button>' : ''}`;
+    return `<section class="pair-advice"><h4>目標に近づくおすすめペア</h4>${cards || '<p class="notice">血統①・②・③を持つ子を育てて、いま組めるオスとメスをそろえましょう。</p>'}</section>`;
+  }
   function openPairPlanner(mode) {
     const now = Date.now(), g = selected();
     const first = sex => S.geckos.find(x => x.sex === sex && !pairBlock(x, now)) || S.geckos.find(x => x.sex === sex);
@@ -1310,7 +1355,10 @@
       const options = (list, id) => `<option value="">えらんでください</option>${list.map(g => `<option value="${esc(g.id)}" ${g.id === id ? 'selected' : ''}>${esc(pairOptionLabel(g.name + ' ・ ' + nameOf(g) + (pairBlock(g, now) ? '（いまは組めません）' : '')))}</option>`).join('')}`;
       const mom = moms.find(g => g.id === pairPlan.mom), dad = dads.find(g => g.id === pairPlan.dad);
       let targetForecast = '';
-      if (mom && dad && pairPlan.fromTarget && entry.id !== YOKOZUNA.id) {
+      if (mom && dad && pairPlan.fromTarget && entry.id === PHOENIX.id) {
+        const blood = G.phoenixLine(mom) | G.phoenixLine(dad), gen = G.childGeneration(mom, dad);
+        targetForecast = phoenixForecastHTML(gen, blood, G.phoenixChance(gen, blood, S.secretDex) > 0);
+      } else if (mom && dad && pairPlan.fromTarget && entry.id !== YOKOZUNA.id) {
         const model = G.targetModel(entry.id), estimate = pairEstimate(model.chance(mom, dad), model.approximate);
         const parentHint = model.parentRule && !model.parentRule(mom, dad) ? entry.parentHint : '';
         targetForecast = `${estimate ? `<div class="pair-chance"><span>${esc(entry.name)}の予想</span><b>${estimate}</b></div>` : ''}
@@ -1322,8 +1370,9 @@
     } else {
       const compareNames = (a, b) => a.name.localeCompare(b.name, 'ja');
       moms.sort(compareNames); dads.sort(compareNames);
-      const search = entry.id === YOKOZUNA.id ? null : pairSearch(entry, moms, dads);
-      const results = () => search ? pairSearchHTML(entry, search, moms, dads) : yokozunaPairAdvice(moms, dads, now);
+      const search = entry.id === YOKOZUNA.id || entry.id === PHOENIX.id ? null : pairSearch(entry, moms, dads);
+      const results = () => search ? pairSearchHTML(entry, search, moms, dads) : entry.id === PHOENIX.id
+        ? phoenixPairAdvice(moms, dads, now) : yokozunaPairAdvice(moms, dads, now);
       if (search?.advance) pendingSearch = { advance: search.advance, results };
       const targets = G.dexComplete(S.dex) ? G.DEX.concat(G.SECRET_MORPHS) : G.DEX;
       const targetOptions = targets.map(d => {
@@ -1421,8 +1470,14 @@
     const g = newGecko({ name: unusedName(e), sex: e.sex, genes: e.genes, tang: e.tang, poly: e.poly, growth: 0, hunger: 60, gen: e.gen, hatched: true });
     const giantLine = giantLineOf(e);
     if (giantLine) g.giantLine = giantLine;
+    const blood = G.phoenixLine(e) | G.phoenixLine(e.pmom) | G.phoenixLine(e.pdad);
+    if (blood) g.phoenixLine = blood;
     // 架空モルフの判定はふ化時だけ。通常図鑑が完成した次の卵から、保存された両親と子の特徴を使う。
-    const secret = G.dexComplete(S.dex) ? G.secretBirth(g, e.pmom, e.pdad) : undefined;
+    let secret;
+    if (G.dexComplete(S.dex)) {
+      const chance = G.phoenixChance(g.gen, blood, S.secretDex);
+      secret = chance && G.phoenixEggRoll(e) < chance ? PHOENIX : G.secretBirth(g, e.pmom, e.pdad);
+    }
     if (secret) g.secretMorph = secret.id;
     g.parents = e.pmom ? { mom: e.pmom, dad: e.pdad } : { mom: { name: e.mom, sex: 'F' }, dad: { name: e.dad, sex: 'M' } };
     S.geckos.push(g);
@@ -1434,11 +1489,12 @@
     if (secret) saveNow(); else save();
     renderView();
     const morph = nameOf(g);
+    const phoenix = secret?.id === PHOENIX.id;
     const hets = G.hets(g.genes);
     const reveal = () => {
-      sfx(secret ? 'secretHatch' : 'hatch');
+      sfx(phoenix ? 'phoenixHatch' : secret ? 'secretHatch' : 'hatch');
       if (reachedSecretGoal) toast(`繁殖の目標「${morph}」を達成！`);
-      openSheet(`<div class="reveal${secret ? ' secret-reveal' : ''}">
+      openSheet(`<div class="reveal${secret ? ' secret-reveal' : ''}${phoenix ? ' phoenix-reveal' : ''}">
         <div class="reveal-art"${secretArtAttr(g.secretMorph)}>${portrait(g, 'baby', morph)}</div>
         ${fresh.length ? `<span class="pill new">${secret ? '図鑑に新しく登録' : `図鑑に新しく登録：${fresh.map(esc).join('・')}`}</span>` : ''}
         <p class="eyebrow">うまれました！</p>
@@ -1458,19 +1514,22 @@
       const say = t => { const el = $('#hatchSay'); if (el) el.textContent = t; };
       L3.hatchScene($('#hatch3d'), lookOf(g), ev => {
         if (ev === 'crack' || ev === 'crack2') sfx('crack');
+        if (ev === 'ignite') { sfx('phoenixCharge'); say('ひびの奥が光りはじめた……'); }
         if (ev === 'crack2') say('ピキッ……ひびが入った！');
         if (ev === 'open') say('パカッ！');
         if (ev === 'out') say('こんにちは！');
+        if (ev === 'wingbeat') { sfx('phoenixWings'); say('炎の羽が広がった！'); }
+        if (ev === 'flight') { sfx('phoenixRise'); say('不死鳥が飛び立った！'); }
         if (ev === 'done' && !done) { done = true; reveal(); }
       });
       return;
     }
     // 卵がカタカタ → パカッ → 誕生
-    openSheet(`<div class="hatching"><div class="hatch-egg">${A.egg()}</div><p class="muted">カタカタ……</p></div>`);
+    openSheet(`<div class="hatching${phoenix ? ' phoenix-fallback' : ''}"><div class="hatch-egg">${A.egg()}</div><p class="muted">カタカタ……</p></div>`);
     const hatching = $('#sheetBody .hatching');
-    setTimeout(() => { if (hatching.isConnected) sfx('crack'); }, 500);
-    setTimeout(() => { if (hatching.isConnected) sfx('crack'); }, 1050);
-    setTimeout(() => { if (hatching.isConnected) reveal(); }, 1600);
+    setTimeout(() => { if (hatching.isConnected) sfx(phoenix ? 'phoenixCharge' : 'crack'); }, 500);
+    setTimeout(() => { if (hatching.isConnected) sfx(phoenix ? 'phoenixWings' : 'crack'); }, 1050);
+    setTimeout(() => { if (hatching.isConnected) reveal(); }, phoenix ? 2150 : 1600);
   }
 
   // ---------- 操作
@@ -2147,6 +2206,7 @@
         <div class="viewer3d" id="offerViewer"${secretArtAttr(g.secretMorph)}>${L3.supported ? '' : portrait(g, st, morph)}</div>
         ${L3.supported ? `${viewAngles}<p class="muted tiny">ドラッグで回転・ピンチで拡大</p>` : ''}
         <p class="muted">${STAGE_LABEL[st]} ・ ${ageDays(g)}日目 ・ 体重 ${weightOf(g)}g ・ 第${g.gen}世代</p>
+        ${phoenixLineNote(g)}
         ${secret ? '' : hetLine}
         <p class="behavior-note"><b>動きの傾向：${L3.behaviorProfile(g.seed).name}</b><small>${L3.behaviorProfile(g.seed).note}</small></p>
         ${secret ? `<details class="card guide"><summary>繁殖に使う特徴</summary>${hetLine}${traitTable(g)}</details>` : traitTable(g)}
@@ -2419,6 +2479,7 @@
         <button class="act" data-action="album">アルバム</button>
         <button class="act" data-action="profileCard">カード</button>
       </div>
+      ${g.secretMorph === PHOENIX.id && L3.supported ? '<button class="act wide phoenix-replay" data-action="phoenixShow">炎の翼を見る</button>' : ''}
       <div class="activity-entry"><button class="act" data-action="careMenu">みんなのお世話</button><button class="act" data-action="walkStart">おさんぽ</button></div>
       ${sitterCard(now)}
       ${tutCoach()}
@@ -2439,6 +2500,7 @@
           <span class="tag">第${g.gen}世代</span>
           ${hets.map(h => `<span class="tag het">het ${h}</span>`).join('')}
         </div>
+        ${phoenixLineNote(g)}
         <details class="traits" id="traits-${g.id}"${openTraits[g.id] ? ' open' : ''}>
           <summary>${g.secretMorph && !isYokozuna(g) ? '繁殖に使う特徴' : 'この子の見た目の遺伝'}</summary>
           ${traitTable(g)}
@@ -2492,6 +2554,7 @@
         <div class="egg-meta">
           <b>${esc(e.mom)} × ${esc(e.dad)}</b>
           <small class="muted">${e.temp}℃ ・ 第${e.gen}世代</small>
+          ${phoenixLineNote(e)}
           ${ready ? `<button class="act primary sm" data-action="hatch" data-id="${e.id}">ふ化させる</button>`
             : `<span class="meter"><i style="--v:${p.toFixed(1)}%;--c:var(--accent)"></i></span><small class="muted">あと${fmtLeft(e.hatchAt - now)}</small><button class="act ghost sm" data-action="candle" data-id="${e.id}">ライトで見る</button>`}
         </div></div>`;
@@ -3022,7 +3085,7 @@
       ${goals.map(({ goal, entry }) => {
         const mom = byId.get(goal.mom), dad = byId.get(goal.dad);
         const adultTarget = goal.target === YOKOZUNA.id;
-        const both = mom && dad, chance = both && !adultTarget ? G.targetChance(mom, dad, goal.target) : null;
+        const both = mom && dad, chance = both && !adultTarget ? G.targetChance(mom, dad, goal.target, S.secretDex) : null;
         const problems = both ? pairProblems(mom, dad, now) : [];
         const estimate = chance ? pairEstimate(chance.p, chance.approximate) : '';
         const advice = adultTarget || goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${adultTarget || goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
@@ -3099,6 +3162,11 @@
       if (!isYokozuna(g) || cageOf(g).theme !== 'dohyo' || playSession) return;
       if (tank?.startDohyo?.()) { dohyoGecko = g.id; $('#tank3d').scrollIntoView({ block: 'nearest' }); }
       else if (tank) toast('落ち着いてから、もういちど見てみよう');
+    },
+    phoenixShow() {
+      if (selected()?.secretMorph !== PHOENIX.id || playSession || editing || !tank) return;
+      if (tank.startPhoenix()) $('#tank3d').scrollIntoView({ block: 'nearest' });
+      else if (tank._st.act?.type !== 'phoenix') toast('お世話を終え、広いところに出てから、もう一度押してね');
     },
     careFilter(t) { if (!CARE_FILTERS.some(([k]) => k === t.dataset.filter)) return; careFilter = t.dataset.filter; for (const b of document.querySelectorAll('[data-action=careFilter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === careFilter)); careRows(); },
     favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); saveNow(); careRows(); },
@@ -4486,6 +4554,10 @@
       lay: () => tone(420, 0.25, 'sine', 0.12, 0, 640),
       dohyoClap: () => { noise(0.07, 0.35, 0, 1800); tone(248, 0.14, 'triangle', 0.045, 0, 141); },
       dohyoStomp: () => { tone(117, 0.36, 'sine', 0.26, 0, 48); tone(240, 0.18, 'triangle', 0.092, 0, 89); noise(0.25, 0.27, 0, 610); },
+      phoenixCharge: () => { tone(69, .93, 'sine', .12, 0, 127); noise(.98, .13, 0, 820); tone(220, .54, 'triangle', .032, .36, 455); },
+      phoenixWings: () => { tone(105, .68, 'sine', .23, 0, 48); noise(.77, .31, .016, 410); noise(.48, .19, .035, 2050); tone(587, .72, 'triangle', .062, .08, 349); },
+      phoenixRise: () => { noise(.83, .16, 0, 980); [293, 440, 587, 784].forEach((f, i) => tone(f, .86, 'sine', .062, i * .10)); },
+      phoenixHatch: () => [392, 523, 659, 784, 1047, 1568].forEach((f, i) => tone(f, 1.1, i % 2 ? 'sine' : 'triangle', .063, i * .095)),
     })[kind]?.();
   }
   let updatingGame = false;
