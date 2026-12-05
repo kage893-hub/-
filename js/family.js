@@ -18,6 +18,7 @@
         r = records[id] = { id, name: g.name || '名前の記録なし', sex: g.sex, gen: g.gen, seed: g.seed,
           genes: g.genes ? Object.assign({}, g.genes) : previous.genes || null, tang: g.tang, poly: g.poly ? Object.assign({}, g.poly) : previous.poly || null,
           growth: g.growth == null ? previous.growth : g.growth, hatched: g.hatched == null ? previous.hatched : g.hatched, parents: previous.parents || {} };
+        if (g.secretMorph) r.secretMorph = g.secretMorph;
       }
       if (g.parents) {
         for (const role of ['mom', 'dad']) {

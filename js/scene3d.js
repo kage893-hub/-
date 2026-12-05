@@ -12,6 +12,8 @@
   'use strict';
   const T = root.THREE;
   const A = root.LeopaArt;
+  const secretPalette = id => id && root.LeopaSecretArt?.palette(id);
+  const reducedMotion = () => root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   const supported = (() => {
     try {
@@ -282,6 +284,56 @@
     if (opts && opts.srgb) t.encoding = T.sRGBEncoding;
     if (opts && opts.repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(opts.repeat, opts.repeat); }
     return t;
+  }
+  // 同じ架空モルフは、ケース・写真・成長段階をまたいでこの2枚を共用する。
+  const secretTextures = new Map();
+  function secretSkin(pal) {
+    if (!secretTextures.has(pal.secret)) {
+      const art = root.LeopaSecretArt.makeSkin(pal);
+      const color = canvasTexture(art.diffuse, { srgb: true }), glow = canvasTexture(art.light, { srgb: true });
+      color.wrapS = glow.wrapS = T.RepeatWrapping;
+      secretTextures.set(pal.secret, { color, glow });
+    }
+    return secretTextures.get(pal.secret);
+  }
+  const SECRET_SURFACE = {
+    gold: { metalness: 0.87, roughness: 0.26, clearcoat: 0.36, envMapIntensity: 0.96, emissiveIntensity: 0.98 },
+    prism: { metalness: 0.14, roughness: 0.39, clearcoat: 0.54, envMapIntensity: 0.68, emissiveIntensity: 0.56 },
+    stardust: { metalness: 0.12, roughness: 0.46, clearcoat: 0.26, envMapIntensity: 0.34, emissiveIntensity: 1.23 },
+  };
+  function applySecretSurface(mat, pal, skin) {
+    const kind = pal.secret === 'gold' ? 1 : pal.secret === 'prism' ? 2 : 3;
+    mat.setValues({ ...SECRET_SURFACE[pal.secret], color: '#FFFFFF', clearcoatRoughness: 0.22, emissiveMap: skin.glow });
+    mat.sheen = null;
+    const key = mat.customProgramCacheKey();
+    const compile = mat.onBeforeCompile;
+    const time = { value: 0 };
+    mat.onBeforeCompile = function (shader, renderer) {
+      compile.call(this, shader, renderer);
+      shader.uniforms.uSecretKind = { value: kind };
+      shader.uniforms.uSecretTime = time;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSecretKind, uSecretTime;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          vec3 eyeDir = normalize(vViewPosition);
+          float fresnel = 1.0 - max(0.0, dot(eyeDir, normal));
+          if (uSecretKind < 1.5) {
+            // 反射に重なる、うろこの細い光。色柄の UV は固定。
+            float glint = pow(max(0.0, dot(reflect(-eyeDir, normal), normalize(vec3(-0.35, 0.85, 0.6)))), 11.0);
+            float fine = 0.38 + 0.62 * pow(0.5 + 0.5 * sin(vUv.y * 24.0 + vUv.x * 10.0 + uSecretTime * 0.75), 3.0);
+            totalEmissiveRadiance += diffuseColor.rgb * 0.10 + vec3(1.0, 0.76, 0.36) * glint * fine * 0.22;
+          } else if (uSecretKind < 2.5) {
+            // 真珠層の反射だけが見る角度で変わる。地の虹色は動かさない。
+            vec3 pearl = 0.58 + 0.42 * cos(vec3(0.1, 2.3, 4.2) + vUv.y * 18.0 + fresnel * 4.0);
+            totalEmissiveRadiance += diffuseColor.rgb * 0.065 + pearl * pow(fresnel, 3.1) * 0.15;
+          } else {
+            float twinkle = 0.81 + 0.19 * sin(uSecretTime * 1.45 + vUv.x * 19.0 + vUv.y * 38.0);
+            totalEmissiveRadiance *= twinkle;
+            totalEmissiveRadiance += diffuseColor.rgb * 0.29;
+          }`);
+    };
+    mat.customProgramCacheKey = () => key + '|secret-skin';
+    return time;
   }
   const DEFAULT_POLY = { spots: 60, blotch: 45, head: 60, carrot: 5, lav: 20, aberrant: 18, mel: 6 };
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
@@ -842,11 +894,12 @@
   /* look: { genes, tang, poly, seed, stage, gravid, shed }  quality: 'high' | 'photo' */
   function buildGecko(look, quality) {
     if (MODEL.geo) return buildGeckoGLB(look, quality);
-    const pal = A.colors(look.genes, look.tang, look.stage, look.poly);
+    const pal = A.colors(look.genes, look.tang, look.stage, look.poly, look.secretMorph);
     const hi = quality !== 'photo';
     const W = hi ? 1024 : 768, H = hi ? 1536 : 1152;
-    const colorTex = canvasTexture(skinCanvas(pal, look, W, H), { srgb: true });
-    const owned = [colorTex];
+    const special = pal.secret ? secretSkin(pal) : null;
+    const colorTex = special ? special.color : canvasTexture(skinCanvas(pal, look, W, H), { srgb: true });
+    const owned = special ? [] : [colorTex];
     const shed = !!look.shed;
     const skinMat = phys('#ffffff', {
       map: colorTex, bumpMap: bumpTexture(W, H), bumpScale: 0.0065,
@@ -856,13 +909,15 @@
       emissive: new T.Color('#ffffff'), emissiveMap: colorTex, emissiveIntensity: 0.07,
       sheen: new T.Color('#3a2a18'),
     });
+    const sparkleClock = special ? applySecretSurface(skinMat, pal, special) : null;
     const limbCol = pal.galaxy && look.stage !== 'baby' ? '#E6B9C3' : A.mix(pal.base, '#FFF9EF', 0.06);
-    const limbTex = canvasTexture(limbCanvas(pal, look, limbCol), { srgb: true, repeat: 2 });
-    owned.push(limbTex);
-    const limbMat = phys('#ffffff', { map: limbTex, bumpMap: granules(), bumpScale: 0.005, roughness: 0.6, clearcoat: shed ? 0 : 0.1, emissive: new T.Color('#ffffff'), emissiveMap: limbTex, emissiveIntensity: 0.07 });
-    const toeMat = phys(A.mix(limbCol, '#F3D9C8', 0.18), { roughness: 0.55 });
+    const limbTex = special ? null : canvasTexture(limbCanvas(pal, look, limbCol), { srgb: true, repeat: 2 });
+    if (limbTex) owned.push(limbTex);
+    const limbMat = special ? null : phys('#ffffff', { map: limbTex, bumpMap: granules(), bumpScale: 0.005, roughness: 0.6, clearcoat: shed ? 0 : 0.1, emissive: new T.Color('#ffffff'), emissiveMap: limbTex, emissiveIntensity: 0.07 });
+    const toeMat = phys(pal.claw || A.mix(limbCol, '#F3D9C8', 0.18), { roughness: 0.55 });
+    const specialLimbs = special ? [pal.front, pal.rear].map(color => phys(color, { ...SECRET_SURFACE[pal.secret], bumpMap: granules(), bumpScale: 0.005, emissive: color, emissiveIntensity: 0.10 })) : null;
     const lidMat = phys(A.mix(pal.base, '#FFF8EA', 0.08), { roughness: 0.55, bumpMap: granules(), bumpScale: 0.003, side: T.DoubleSide });
-    if (shed) for (const m of [skinMat, limbMat, lidMat]) { m.emissive = new T.Color('#FFFFFF'); m.emissiveMap = null; m.emissiveIntensity = 0.22; }
+    if (shed) for (const m of [skinMat, lidMat, ...(specialLimbs || [limbMat])]) { m.emissive = new T.Color('#FFFFFF'); m.emissiveMap = null; m.emissiveIntensity = 0.22; }
 
     const rootG = new T.Group();
     const bones = {};
@@ -888,7 +943,8 @@
     const toHead = p => p.clone().sub(HW);
 
     // ---- 目（頭に彫ったくぼみにはめこむ）とまぶた
-    const eyeTex = [canvasTexture(irisCanvas(pal, false, look.seed % 7), { srgb: true }), canvasTexture(irisCanvas(pal, true, look.seed % 7), { srgb: true })];
+    const eyeSeed = special ? 0 : look.seed % 7;
+    const eyeTex = [false, true].map(d => canvasTexture(irisCanvas(pal, d, eyeSeed), { srgb: true }));
     owned.push(...eyeTex);
     const eyeMat = phys('#ffffff', { map: eyeTex[0], roughness: shed ? 0.5 : 0.3, clearcoat: 1, clearcoatRoughness: shed ? 0.6 : 0.04 });
     const corneaMat = phys('#ffffff', { transparent: true, opacity: shed ? 0.35 : 0.1, roughness: shed ? 0.5 : 0, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.6, depthWrite: false });
@@ -947,7 +1003,7 @@
     // ---- 脚（左前・右前・右後ろ・左後ろ）
     const legs = [];
     for (const [side, front] of [[-1, true], [1, true], [1, false], [-1, false]]) {
-      legs.push(buildLeg(side, front, front ? bones.chest : bones.hip, limbMat, toeMat));
+      legs.push(buildLeg(side, front, front ? bones.chest : bones.hip, specialLimbs ? specialLimbs[front ? 0 : 1] : limbMat, toeMat));
     }
     legs[0].phaseOff = 0; legs[2].phaseOff = 0;
     legs[1].phaseOff = Math.PI; legs[3].phaseOff = Math.PI;
@@ -955,7 +1011,7 @@
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = true; });
     // 頭の小物の影が顔に落ちると黒いくまに見えるので、影は落とさない
     bones.head.traverse(o => { if (o.isMesh) o.castShadow = false; });
-    const gk = { root: rootG, mesh, bones, eyeMat, eyeTex, lids, tongue, tongueBase, mouth, legs, midY: bones.mid.position.y, owned, dilated: false };
+    const gk = { root: rootG, mesh, bones, eyeMat, eyeTex, lids, tongue, tongueBase, mouth, legs, midY: bones.mid.position.y, owned, dilated: false, sparkleClock, stillSparkle: special && reducedMotion() };
     pose(gk, restPose());
     return gk;
   }
@@ -1116,6 +1172,7 @@
   const LID_OPEN = 1.1, LID_SHUT_UP = 0.06, LID_SHUT_LO = -0.02;
   const _p = new T.Vector3();
   function pose(gk, P) {
+    if (gk.sparkleClock && !gk.stillSparkle) gk.sparkleClock.value = P.t || 0;
     if (gk.glb) return poseGLB(gk, P);
     const B = gk.bones;
     const s = Math.sin(P.phase);
@@ -1183,6 +1240,7 @@
     gk.root.traverse(o => {
       if (o.geometry && o.geometry !== MODEL.geo && o.geometry !== MODEL.claws) o.geometry.dispose();
       if (o.material) o.material.dispose();
+      if (o.customDepthMaterial) o.customDepthMaterial.dispose();
     });
     gk.owned.forEach(t => t.dispose());
   }
@@ -1193,6 +1251,7 @@
     });
   }
   function lookKey(look) {
+    if (secretPalette(look.secretMorph)) return [MODEL.geo ? 'm' : 'p', look.secretMorph, !!look.gravid, !!look.shed].join('|');
     const p = look.poly || {};
     return [MODEL.geo ? 'm' : 'p', look.genes.snow, look.genes.alb, look.genes.ecl, look.genes.bliz, look.genes.bell, look.genes.giant, look.tang, p.spots, p.blotch, p.head, p.carrot, p.lav, p.aberrant, p.mel, look.seed, look.stage, !!look.gravid, !!look.shed].join('|');
   }
@@ -1698,12 +1757,13 @@
     return t;
   }
   function buildGeckoGLB(look, quality) {
-    const pal = A.colors(look.genes, look.tang, look.stage, look.poly);
+    const pal = A.colors(look.genes, look.tang, look.stage, look.poly, look.secretMorph);
     const hi = quality !== 'photo';
     const W = hi ? 1024 : 768, H = hi ? 1536 : 1152;
     // 描いた模様は覚えておき、同じ子に切りかえたときは描き直さない
     const melK = Math.min(1, Math.max(0, ((look.poly && look.poly.mel) || 0) - 30) / 60);
-    const colorTex = cachedTex(skinCache, 'skin|' + W + '|' + lookKey(look), () => canvasTexture(skinCanvas(pal, Object.assign({}, look, { model: true }), W, H), { srgb: true }), 8);
+    const special = pal.secret ? secretSkin(pal) : null;
+    const colorTex = special ? special.color : cachedTex(skinCache, 'skin|' + W + '|' + lookKey(look), () => canvasTexture(skinCanvas(pal, Object.assign({}, look, { model: true }), W, H), { srgb: true }), 8);
     colorTex.wrapS = T.RepeatWrapping;
     const bump = bumpTexture(W, H);
     bump.wrapS = T.RepeatWrapping;
@@ -1731,6 +1791,7 @@
     }), U);
     skinMat.color.setScalar(0.78);
     if (melK > 0) skinMat.sheen = new T.Color('#3a2a18').multiplyScalar(1 - melK);
+    const sparkleClock = special ? applySecretSurface(skinMat, pal, special) : null;
     const mesh = new T.Mesh(MODEL.geo, skinMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -1741,13 +1802,14 @@
 
     // 小さな爪。体の模様を変更せず、脚と同じ変形で追従させる。
     const clawU = Object.assign({}, U, { uWhiteFeet: { value: 0 } });
-    const clawMesh = new T.Mesh(MODEL.claws, deformMaterial(phys('#E6DECE', { roughness: 0.38, clearcoat: 0.15 }), clawU));
+    const clawMesh = new T.Mesh(MODEL.claws, deformMaterial(phys(pal.claw || '#E6DECE', { roughness: 0.38, clearcoat: 0.15 }), clawU));
     clawMesh.frustumCulled = false;
     rootG.add(clawMesh);
 
     // 目：虹彩＋濡れた角膜＋キャッチライト、まばたき用のまぶた
-    const eyeKey = [pal.eye, pal.pupil, pal.solid, (look.seed || 0) % 7].join('|');
-    const eyeTex = [false, true].map(d => cachedTex(irisCache, eyeKey + '|' + d, () => canvasTexture(irisCanvas(pal, d, (look.seed || 0) % 7), { srgb: true }), 24));
+    const eyeSeed = special ? 0 : (look.seed || 0) % 7;
+    const eyeKey = [pal.eye, pal.pupil, pal.solid, eyeSeed].join('|');
+    const eyeTex = [false, true].map(d => cachedTex(irisCache, eyeKey + '|' + d, () => canvasTexture(irisCanvas(pal, d, eyeSeed), { srgb: true }), 24));
     const eyeMat = phys('#ffffff', { map: eyeTex[0], roughness: shed ? 0.5 : 0.3, clearcoat: 1, clearcoatRoughness: shed ? 0.6 : 0.04 });
     const corneaMat = phys('#ffffff', { transparent: true, opacity: look.shed ? 0.4 : 0.1, roughness: 0, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.6, depthWrite: false });
     const glintMat = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 });
@@ -1782,7 +1844,7 @@
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = false; });
     const gk = {
       glb: true, root: rootG, mesh, clawMesh, U, eyes, lids, eyeMat, corneaMat, eyeTex, bones, mouth, legs: [],
-      owned: [], dilated: false, tongue, mouthIn,
+      owned: [], dilated: false, tongue, mouthIn, sparkleClock, stillSparkle: special && reducedMotion(),
     };
     pose(gk, restPose());
     return gk;
@@ -5214,6 +5276,7 @@
   // ======================================================
   function createViewer(container, look) {
     if (!supported) return null;
+    const special = secretPalette(look.secretMorph);
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
@@ -5230,9 +5293,11 @@
     key1.shadow.mapSize.set(1024, 1024);
     Object.assign(key1.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
     key1.shadow.radius = 5; key1.shadow.normalBias = 0.02;
-    const rimL = new T.DirectionalLight('#DDE8FF', 0.4);
+    const rimL = new T.DirectionalLight(special ? special.light : '#DDE8FF', special ? 0.72 : 0.4);
     rimL.position.set(3, 3, -6);
-    const ground = new T.Mesh(new T.CircleGeometry(4, 48), new T.MeshBasicMaterial({ color: '#E9D9B2' }));
+    const groundMat = new T.MeshBasicMaterial({ color: special ? special.background : '#E9D9B2' });
+    if (special) { groundMat.color.convertSRGBToLinear(); groundMat.toneMapped = false; }
+    const ground = new T.Mesh(new T.CircleGeometry(4, 48), groundMat);
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.01;
     const shadowCatcher = new T.Mesh(new T.CircleGeometry(4, 48), new T.ShadowMaterial({ opacity: 0.22 }));
     shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.receiveShadow = true;
@@ -5244,7 +5309,8 @@
     gk.root.scale.setScalar(1.0);
     scene.add(gk.root);
     const aim = new T.Vector3(0, 0.3, -0.55);
-    const st = { az: 0.7, el: 0.38, zoom: 1, t: 0, auto: true, done: false };
+    const bodyView = special ? { az: 1.14, el: 0.49, zoom: 1.01 } : { az: 0.7, el: 0.38, zoom: 1 };
+    const st = { ...bodyView, t: 0, auto: special ? !reducedMotion() : true, done: false };
     const aimGoal = aim.clone();
     const ro = () => {
       const w = container.clientWidth, h = container.clientHeight;
@@ -5252,7 +5318,8 @@
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     };
     ro();
-    if (root.ResizeObserver) new ResizeObserver(ro).observe(container);
+    const observer = root.ResizeObserver ? new ResizeObserver(ro) : null;
+    observer?.observe(container);
     const el = renderer.domElement;
     el.style.touchAction = 'none'; el.style.cursor = 'grab';
     const touches = new Map(); let pinch = 0, lx = 0, ly = 0;
@@ -5267,7 +5334,7 @@
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', e => { e.preventDefault(); st.zoom = clamp(st.zoom * Math.exp(e.deltaY * 0.0015), 0.45, 2); }, { passive: false });
     // 見る位置のおすすめ：顔・全身・横
-    const views = { face: { el: 0.2, zoom: 0.5 }, body: { az: 0.7, el: 0.38, zoom: 1 }, side: { az: Math.PI / 2, el: 0.12, zoom: 0.9 }, top: { az: 0.2, el: 1.25, zoom: 0.95 } };
+    const views = { face: { el: 0.2, zoom: 0.5 }, body: bodyView, side: { az: Math.PI / 2, el: 0.12, zoom: special ? 1.04 : 0.9 }, top: { az: 0.2, el: 1.25, zoom: 0.95 } };
     let last = performance.now();
     function loop(now) {
       if (st.done) return;
@@ -5299,7 +5366,87 @@
           aimGoal.copy(h).lerp(m, 0.35); aimGoal.y += 0.15;
         } else aimGoal.set(0, 0.3, -0.55);
       },
-      destroy() { st.done = true; try { disposeGecko(gk); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); } catch (e) { /* noop */ } },
+      destroy() {
+        st.done = true; observer?.disconnect();
+        scene.remove(gk.root); disposeGecko(gk);
+        disposeTree(scene); scene.environment.dispose();
+        renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      },
+    };
+  }
+
+  function hatchMagic(scene, pal) {
+    const prism = pal.secret === 'prism', starry = pal.secret === 'stardust';
+    const sprite = document.createElement('canvas'); sprite.width = sprite.height = 64;
+    const ctx = sprite.getContext('2d');
+    const halo = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+    halo.addColorStop(0, '#FFFFFF'); halo.addColorStop(.16, '#FFFFFFC0'); halo.addColorStop(.35, '#FFFFFF55'); halo.addColorStop(1, '#FFFFFF00');
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#FFFFFF'; ctx.beginPath();
+    ctx.moveTo(32, 6); ctx.quadraticCurveTo(34, 30, 57, 32); ctx.quadraticCurveTo(34, 34, 32, 58);
+    ctx.quadraticCurveTo(30, 34, 7, 32); ctx.quadraticCurveTo(30, 30, 32, 6); ctx.fill();
+    const texture = canvasTexture(sprite);
+    const cloud = new T.BufferGeometry();
+    const random = prng(10408), count = starry ? 74 : 58;
+    const positions = new Float32Array(count * 3), colors = new Float32Array(count * 3);
+    const particles = Array.from({ length: count }, (_, i) => {
+      new T.Color(pal.particles[i % pal.particles.length]).convertSRGBToLinear().multiplyScalar(0.64 + random() * 0.36).toArray(colors, i * 3);
+      return { angle: i * 2.39996, speed: 0.48 + random() * 1.25, height: 0.52 + random() * 1.65, delay: random() * 0.55 };
+    });
+    const position = new T.BufferAttribute(positions, 3).setUsage(T.DynamicDrawUsage);
+    cloud.setAttribute('position', position); cloud.setAttribute('color', new T.BufferAttribute(colors, 3));
+    const points = new T.Points(cloud, new T.PointsMaterial({ size: starry ? 0.123 : 0.154, map: texture, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 }));
+    points.frustumCulled = false; points.visible = false; points.renderOrder = 3; scene.add(points);
+    const goldFlash = pal.secret === 'gold' ? new T.Sprite(new T.SpriteMaterial({ map: texture, color: pal.light, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 })) : null;
+    if (goldFlash) { goldFlash.position.set(0, 1.10, 0.48); goldFlash.visible = false; scene.add(goldFlash); }
+    const glow = new T.PointLight(pal.light, 0, 3.6, 2);
+    glow.position.set(0, 1.08, 0.25); scene.add(glow);
+    const waves = prism ? [0.0, 0.22].map((delay, i) => {
+      const geom = new T.RingGeometry(0.92, 1, 96);
+      const pos = geom.attributes.position, rgb = new Float32Array(pos.count * 3);
+      for (let j = 0; j < pos.count; j++) {
+        const hue = (Math.atan2(pos.getY(j), pos.getX(j)) / (2 * Math.PI) + 1 + i * 0.08) % 1;
+        new T.Color().setHSL(hue, 0.9, 0.70).convertSRGBToLinear().toArray(rgb, j * 3);
+      }
+      geom.setAttribute('color', new T.BufferAttribute(rgb, 3));
+      const ring = new T.Mesh(geom, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.033 + i * 0.018;
+      ring.visible = false; scene.add(ring);
+      return { ring, delay };
+    }) : [];
+    return {
+      step(t) {
+        const k = t - (starry ? 2.62 : 2.10);
+        if (k < 0) return;
+        const fade = smooth(clamp(k * 4.5, 0, 1)) * (1 - smooth(clamp((k - 0.75) / 1.8, 0, 1)));
+        points.visible = fade > 0; points.material.opacity = fade * (starry ? 0.9 : 0.86);
+        glow.intensity = fade * (pal.secret === 'gold' ? 1.6 : 0.8);
+        if (goldFlash) {
+          const flash = clamp(k / 0.92, 0, 1);
+          goldFlash.visible = flash > 0 && flash < 1;
+          goldFlash.scale.set(1.4 + 1.1 * flash, 0.42 + 0.5 * flash, 1);
+          goldFlash.material.opacity = Math.sin(Math.PI * flash) * 0.86;
+        }
+        if (points.visible) {
+          particles.forEach(({ angle, speed, height, delay }, i) => {
+            const p = Math.max(0, k - delay), turn = angle + p * (starry ? 0.95 : 0.24);
+            const radius = 0.32 + p * speed * (starry ? 0.57 : 0.85);
+            const y = (prism ? 0.23 : 0.64) + p * height - p * p * (starry ? 0.22 : 0.48);
+            position.setXYZ(i, Math.cos(turn) * radius, p > 0 && y > 0.025 ? y : -5, Math.sin(turn) * radius);
+          });
+          position.needsUpdate = true;
+        }
+        for (const { ring, delay } of waves) {
+          const p = clamp((k - delay) / 1.85, 0, 1);
+          ring.visible = p > 0 && p < 1;
+          ring.scale.setScalar(0.48 + 2.60 * (1 - (1 - p) * (1 - p)));
+          ring.material.opacity = Math.min(1, p * 12) * (1 - p) * 0.83;
+        }
+      },
+      dispose() {
+        if (goldFlash) { scene.remove(goldFlash); goldFlash.material.dispose(); }
+        texture.dispose();
+      },
     };
   }
 
@@ -5309,10 +5456,13 @@
   // ======================================================
   function hatchScene(container, look, onEvent) {
     if (!supported) return null;
+    const special = secretPalette(look.secretMorph);
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = !!special;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
     const scene = new T.Scene();
     scene.environment = makeEnvironment(renderer);
@@ -5323,10 +5473,13 @@
     Object.assign(key1.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 15 });
     key1.shadow.radius = 4;
     scene.add(new T.HemisphereLight('#FFF6E4', '#B9A57E', 0.4), key1);
+    const magic = special && !reducedMotion() ? hatchMagic(scene, special) : null;
     // 床はインキュベーターの中の、しめった土（下にかくれた体は見えない）
     const soil = new T.Mesh(new T.CircleGeometry(6, 48), phys('#8C6B4A', { roughness: 1 }));
     soil.rotation.x = -Math.PI / 2; soil.receiveShadow = true;
     scene.add(soil);
+    const soilColor = special && soil.material.color.clone();
+    const revealGround = special && new T.Color(special.background).convertSRGBToLinear().multiplyScalar(1.14);
     const camera = new T.PerspectiveCamera(32, 1, 0.1, 40);
     camera.position.set(0, 1.9, 4.4); camera.lookAt(0, 0.65, 0);
     // 卵：上と下のふたつに分けておき、上の殻が割れてはずれる
@@ -5368,26 +5521,32 @@
     const st = { t: 0, done: false, ev: {} };
     const ro = () => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
     ro();
-    if (root.ResizeObserver) new ResizeObserver(ro).observe(container);
+    const observer = root.ResizeObserver ? new ResizeObserver(ro) : null;
+    observer?.observe(container);
     const once = (k, at) => { if (st.t >= at && !st.ev[k]) { st.ev[k] = 1; onEvent && onEvent(k); } };
-    let last = performance.now();
+    let last = performance.now(), lastCracks = 0;
     function loop(now) {
       if (st.done) return;
+      if (!container.isConnected) { finish(false); return; }
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       st.t += dt;
       const t = st.t;
       // 1. カタカタ（だんだん強く）とひび
       const shake = t < 2.1 ? Math.sin(t * 26) * 0.12 * Math.min(1, t / 1.4) * (Math.sin(t * 3) > -0.3 ? 1 : 0.2) : 0;
       egg.rotation.z = shake;
-      if (t < 2.1) drawEgg(Math.floor(t / 0.3));
+      const crackCount = Math.min(6, Math.floor(t / 0.3));
+      if (lastCracks !== crackCount) { lastCracks = crackCount; drawEgg(crackCount); }
       once('crack', 0.6); once('crack2', 1.3);
       // 2. 上の殻がはずれる
       if (t > 2.1) {
+        if (special && !st.ev.open) container.dataset.secretArt = special.secret;
         once('open', 2.1);
         const k = Math.min(1, (t - 2.1) / 0.8);
+        if (special) soil.material.color.copy(soilColor).lerp(revealGround, smooth(k));
         top.position.set(k * 1.6, 1.0 * Math.sin(k * Math.PI) + k * 0.2, k * 0.3);
         top.rotation.set(k * 1.2, 0, -k * 2.2);
-        top.material.opacity = 1 - Math.max(0, (t - 2.6) / 0.6);
+        top.material.opacity = 1 - clamp((t - 2.6) / 0.6, 0, 1);
+        if (top.material.opacity <= 0.01) top.visible = false;
       }
       // 3. ベビーが顔を出す → 4. 体を起こして、殻から一歩
       const rise = clamp((t - 2.4) / 1.6, 0, 1), level = clamp((t - 4.3) / 1.1, 0, 1);
@@ -5404,16 +5563,20 @@
       P.look = t > 2.8 && t < 4.3 ? Math.sin(t * 1.6) * 0.35 : 0;
       P.walk = level > 0 && level < 1 ? 0.8 : 0; P.phase = t * 6;
       pose(gk, P);
+      magic?.step(t);
       once('out', 3.0);
       if (t > 6.2) { finish(); return; }
       renderer.render(scene, camera);
       requestAnimationFrame(loop);
     }
-    function finish() {
+    function finish(reveal = true) {
       if (st.done) return;
       st.done = true;
-      onEvent && onEvent('done');
-      try { disposeGecko(gk); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); } catch (e) { /* noop */ }
+      observer?.disconnect();
+      scene.remove(gk.root); disposeGecko(gk);
+      magic?.dispose(); eggTex.dispose(); scene.environment.dispose(); disposeTree(scene);
+      renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      if (reveal) onEvent?.('done');
     }
     renderer.domElement.addEventListener('pointerup', () => { if (st.t > 0.4) finish(); });
     requestAnimationFrame(loop);
@@ -5501,9 +5664,10 @@
       pr.camera.position.copy(tgt).addScaledVector(fwd, 3.3).addScaledVector(right, front ? 0 : -1.6).add(new T.Vector3(0, front ? 0.35 : 0.9, 0));
       pr.camera.lookAt(tgt.x, tgt.y + 0.22, tgt.z);
     } else {
-      const dist = Math.max(size.x, size.z) * (gk.glb ? 2.15 : 2.25);
+      const special = !!gk.sparkleClock;
+      const dist = Math.max(size.x, size.z) * (special ? 2.32 : gk.glb ? 2.15 : 2.25);
       pr.camera.position.set(c.x + dist * (gk.glb ? -0.05 : 0.05), dist * (gk.glb ? 0.38 : 0.5), c.z + dist * 0.85);
-      pr.camera.lookAt(c.x + 0.15, 0.3, c.z);
+      pr.camera.lookAt(c.x + (special ? 0 : 0.15), 0.3, c.z);
     }
     pr.renderer.render(pr.scene, pr.camera);
     const url = pr.renderer.domElement.toDataURL('image/png');

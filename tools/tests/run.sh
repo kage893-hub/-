@@ -5,7 +5,7 @@
 OUT=${1:-/tmp/leopa-tests}
 mkdir -p "$OUT"
 cd "$(dirname "$0")"
-for t in first kids2 pairfast card expo3 img nutrition study family behavior movement pairplan incubator sitter sorting names dex activities playpen speed36 themed-decor cage-sets; do
+for t in first kids2 pairfast card expo3 img nutrition study family behavior movement pairplan incubator sitter sorting names dex secret-morphs activities playpen speed36 themed-decor cage-sets; do
   echo "== $t"
   if node "$t.js" "$OUT" > "$OUT/$t.log" 2>&1; then
     tail -3 "$OUT/$t.log"

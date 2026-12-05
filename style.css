@@ -821,6 +821,50 @@ body.sheet-open { overflow: hidden; }
 .guide summary { min-height: 44px; cursor: pointer; font-weight: 700; }
 .viewer-btns .chip { min-height: 44px; min-width: 48px; justify-content: center; }
 
+/* ---------- 図鑑完成後の図鑑枠と、ふ化した子の展示 */
+.secret-dex { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-2); }
+.secret-dex > h3 { margin: 0 0 2px; }
+.secret-dex-entry { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); min-width: 0; }
+.secret-dex-entry h4 { margin: 0 0 5px; font-size: 14px; }
+.secret-dex-entry p, .secret-hint { margin: 0; line-height: 1.55; font-size: 13px; }
+.secret-hint { margin-block: 8px; }
+.secret-rules { margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.secret-rules div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px; border-top: 1px solid var(--line); padding-top: 4px; }
+.secret-rules dt { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.secret-rules dd { margin: 0; font-weight: 700; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.secret-loci { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; padding: 0; margin: 8px 0 0; }
+.secret-loci li { padding: 2px 6px; background: var(--surface-2); border-radius: 5px; font-size: 11px; }
+.secret-dex-found { display: grid; grid-template-columns: minmax(82px, 32%) minmax(0, 1fr) auto; gap: 10px; align-items: center; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.secret-dex-found b { overflow-wrap: anywhere; font-size: 14px; }
+.secret-dex-found > span:last-child { font-size: 22px; color: var(--muted); }
+.secret-dex-portrait { position: relative; display: block; aspect-ratio: 5 / 3; border-radius: 8px; overflow: hidden; }
+.secret-dex-portrait img, .reveal-art[data-secret-art] img { position: absolute; width: 100%; height: auto; top: 50%; left: 0; transform: translateY(-50%); }
+.secret-dex-portrait img.photo-wait, .reveal-art[data-secret-art] img.photo-wait { height: 100%; }
+.secret-dex-portrait svg { width: 100%; height: 100%; display: block; }
+
+[data-secret-art="gold"] { --secret-light: #FDD485; --secret-mid: #583620; --secret-dark: #221612; }
+[data-secret-art="prism"] { --secret-light: #C4EEFF; --secret-mid: #3A4465; --secret-dark: #202236; }
+[data-secret-art="stardust"] { --secret-light: #BED3FF; --secret-mid: #465475; --secret-dark: #222C49; }
+[data-secret-art] {
+  background: radial-gradient(ellipse at 52% 45%, var(--secret-mid), var(--secret-dark) 85%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--secret-light) 26%, transparent);
+}
+.secret-reveal .reveal-art { position: relative; width: 100%; aspect-ratio: 8 / 5; border-radius: 16px; overflow: hidden; animation: secret-arrive .64s ease-out both; }
+.secret-reveal .reveal-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 19% 26%, var(--secret-light) 0 1.4px, transparent 4px),
+    radial-gradient(circle at 72% 25%, var(--secret-light) 0 1.2px, transparent 4px),
+    radial-gradient(circle at 83% 63%, var(--secret-light) 0 1.2px, transparent 3px),
+    radial-gradient(circle at 11% 69%, var(--secret-light) 0 1px, transparent 3px);
+  animation: secret-afterglow 2s ease-out both;
+}
+.secret-reveal .eyebrow { margin: 2px 0 0; }
+.secret-reveal .secret-hint { max-width: 27em; margin: 0; }
+.hatch3d[data-secret-art] { animation: secret-arrive .45s ease-out both; }
+@keyframes secret-arrive { from { filter: brightness(.84); } to { filter: brightness(1); } }
+@keyframes secret-afterglow { from { opacity: 0; transform: scale(.92); } 32% { opacity: .91; } to { opacity: .32; transform: scale(1.04); } }
+
 @media (orientation: landscape) and (max-height: 600px) {
   #view-case > #caseTools { grid-column: 2; }
   #view-case > #caseInfo { grid-column: 2; }

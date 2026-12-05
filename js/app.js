@@ -246,6 +246,7 @@
       const entry = G.DEX.find(d => d.id === id);
       if (knownMorphs.some(tokens => tokens.includes(id)) || s.geckos.some(g => entry.test(G.normGenes(g.genes), g.tang))) s.dex[id] = true;
     }
+    s.secretDex = Object.fromEntries(G.SECRET_MORPHS.filter(m => s.secretDex?.[m.id] || s.geckos.some(g => g.secretMorph === m.id)).map(m => [m.id, true]));
     movePhotosOut(s);
     if (!s.tut) s.tut = { step: 99 }; // 前から遊んでいる人にはガイドを出さない
     s.decorInv = s.decorInv || {};
@@ -278,7 +279,7 @@
     // 過去の受取済み実績とチャンピオン優勝を記念品に引き継ぐ
     s.achievementMedals = s.achievementMedals || {};
     for (const id of ['dall', 'gen5', 'streak7']) if ((s.ach || {})[id]) s.achievementMedals[id] = true;
-    if (G.DEX.every(d => (s.dex || {})[d.id])) s.achievementMedals.dall = true;
+    if (G.dexComplete(s.dex)) s.achievementMedals.dall = true;
     if ((s.geckos || []).some(g => g.gen >= 5)) s.achievementMedals.gen5 = true;
     if (s.daily && s.daily.streak >= 7) s.achievementMedals.streak7 = true;
     s.showRec = s.showRec || {};
@@ -363,7 +364,7 @@
   function freshState() {
     S = {
       v: 2, coins: 60, cases: 4, incTemp: 29.5, incubatorSlots: INCUBATOR_START, food: { cricketS: 10, cricket: 20, dubia: 3, worm: 3, paste: 3 },
-      tut: { step: 0 }, geckos: [], eggs: [], dex: {}, names: {}, decorInv: { grass: 1 }, decorV3: true, selected: null, offers: [], offersAt: 0,
+      tut: { step: 0 }, geckos: [], eggs: [], dex: {}, secretDex: {}, names: {}, decorInv: { grass: 1 }, decorV3: true, selected: null, offers: [], offersAt: 0,
       lastTick: Date.now(), nextId: 1, welcomed: false, stats: { hatched: 0, rehomed: 0 },
       calc: 10, dust: true, layBox: [], learned: {}, starterFlag: true,
       clinicApology: { visits: 0, coins: 0, at: Date.now(), announced: true },
@@ -386,12 +387,13 @@
     ];
     return list.map(o => Object.assign(o, { genes: G.normGenes(o.genes), growth: 55, seed: Math.floor(Math.random() * 1e9) }));
   }
-  const nameOf = x => G.morphName(x.genes, x.tang, x.poly);
+  const nameOf = x => G.secretMorph(x.secretMorph)?.name || G.morphName(x.genes, x.tang, x.poly);
   // 家系図用：親の情報を写しておく（里親に出したあとでもたどれるように）。祖父母までで止める
   function snap(g, depth) {
     if (!g) return null;
     return {
       id: g.id, name: g.name, sex: g.sex, genes: Object.assign({}, g.genes), tang: g.tang, poly: Object.assign({}, g.poly), seed: g.seed, gen: g.gen,
+      ...(g.secretMorph ? { secretMorph: g.secretMorph } : {}),
       parents: depth > 0 && g.parents ? { mom: trimSnap(g.parents.mom, depth - 1), dad: trimSnap(g.parents.dad, depth - 1) } : null,
     };
   }
@@ -403,8 +405,13 @@
   function register(g) {
     const fresh = G.dexMatches(g.genes, g.tang, g.poly).filter(id => !S.dex[id]);
     fresh.forEach(id => { S.dex[id] = true; });
-    S.names[nameOf(g)] = true;
-    return fresh.map(id => G.DEX.find(d => d.id === id).name);
+    const discovered = fresh.map(id => G.DEX.find(d => d.id === id).name);
+    const secret = G.secretMorph(g.secretMorph);
+    if (secret) {
+      if (!S.secretDex[secret.id]) discovered.push(secret.name);
+      S.secretDex[secret.id] = true;
+    } else S.names[nameOf(g)] = true;
+    return discovered;
   }
   const unseen = x => G.dexMatches(x.genes, x.tang, x.poly).some(id => !S.dex[id]);
   // 呼び名の候補だけを選ぶ。すでに付いている名前や、見た目の数値は変えない。
@@ -706,6 +713,8 @@
     if (f && !(options && options.focus === false)) setTimeout(() => f.focus({ preventScroll: f.tagName !== 'INPUT' }), 50);
   }
   let viewer = null;
+  const viewAngles = `<div class="viewer-btns">${[['face', '顔'], ['body', '全身'], ['side', '横'], ['top', '上']].map(([k, n]) => `<button class="chip" data-action="viewAngle" data-v="${k}">${n}</button>`).join('')}</div>`;
+  const secretArtAttr = id => G.secretMorph(id) ? ` data-secret-art="${id}"` : '';
   function killViewer() { if (viewer) { try { viewer.destroy(); } catch (e) {} viewer = null; } }
   function closeSheet() {
     killViewer(); $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
@@ -732,7 +741,7 @@
   function lookOf(g) {
     // ペアリングの演出中は、まだおなかをふくらませない
     const gravid = !!g.gravid && !(pairScene && pairScene.mom === g.id);
-    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
+    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, secretMorph: g.secretMorph, tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
   }
   function initTank() {
     const box = $('#tank3d');
@@ -784,7 +793,7 @@
   const photoQueue = new Map();
   let photoBusy = false;
   function portrait(g, stage, label) {
-    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult' };
+    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph };
     if (!L3.supported) return A.gecko(look, { stage: look.stage, label });
     const url = L3.photoReady(look);
     if (url) return `<img src="${url}" alt="${esc(label || '')}">`;
@@ -1346,6 +1355,9 @@
     }
     S.eggs = S.eggs.filter(x => x !== e);
     const g = newGecko({ name: unusedName(e), sex: e.sex, genes: e.genes, tang: e.tang, poly: e.poly, growth: 0, hunger: 60, gen: e.gen, hatched: true });
+    // 通常図鑑が完成した次のふ化から、卵に保存された両親と子の特徴で判定する。
+    const secret = G.dexComplete(S.dex) ? G.secretBirth(g, e.pmom, e.pdad) : undefined;
+    if (secret) g.secretMorph = secret.id;
     g.parents = e.pmom ? { mom: e.pmom, dad: e.pdad } : { mom: { name: e.mom, sex: 'F' }, dad: { name: e.dad, sex: 'M' } };
     S.geckos.push(g);
     S.stats.hatched++;
@@ -1353,23 +1365,23 @@
     S.coins += 5;
     const fresh = register(g);
     memo(g, `${e.mom} × ${e.dad} の子として、${e.temp}℃の卵から生まれた`, true);
-    save();
+    if (secret) saveNow(); else save();
     renderView();
     const morph = nameOf(g);
     const hets = G.hets(g.genes);
     const reveal = () => {
-      sfx('hatch');
+      sfx(secret ? 'secretHatch' : 'hatch');
       const growingTowardShtctb = S.breedingGoals.some(goal => goal.target === SHTCTB && !goal.achievedAt);
       const goalTraits = growingTowardShtctb ? G.targetModel(SHTCTB).traits.map(rule => ({ rule, value: G.traitValue(g, rule.key) })) : [];
-      openSheet(`<div class="reveal">
-        <div class="reveal-art">${portrait(g, "baby", morph)}</div>
-        ${fresh.length ? `<span class="pill new">図鑑に新しく登録：${fresh.map(esc).join('・')}</span>` : ''}
+      openSheet(`<div class="reveal${secret ? ' secret-reveal' : ''}">
+        <div class="reveal-art"${secretArtAttr(g.secretMorph)}>${portrait(g, 'baby', morph)}</div>
+        ${fresh.length ? `<span class="pill new">${secret ? '図鑑に新しく登録' : `図鑑に新しく登録：${fresh.map(esc).join('・')}`}</span>` : ''}
         <p class="eyebrow">うまれました！</p>
         <h3 class="morph big">${esc(morph)}</h3>
-        <p class="muted">${g.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${esc(e.mom)} × ${esc(e.dad)} の子${hets.length ? ' ・ ' + hets.map(h => 'het ' + h).join(' / ') : ''}</p>
-        ${traitTable(g, true)}
-        ${goalTraits.length ? `<details class="pair-advice hatch-goal"><summary>SHTCTBの目標とくらべる</summary>
-          ${pairTraitsHTML(goalTraits, 'この子', SHTCTB)}${g.genes.bliz === 2 ? '<p class="small">この子は模様のないブリザードです。SHTCTBを目指すなら、模様のあるお相手を探しましょう。</p>' : ''}</details>` : ''}
+        <p class="muted">${g.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${esc(e.mom)} × ${esc(e.dad)} の子${!secret && hets.length ? ' ・ ' + hets.map(h => 'het ' + h).join(' / ') : ''}</p>
+        ${secret ? `<p class="secret-hint">${esc(secret.hint)}</p>` : traitTable(g, true)}
+        ${goalTraits.length ? `<details class="pair-advice hatch-goal"><summary>${secret ? 'もとの特徴を' : ''}SHTCTBの目標とくらべる</summary>
+          ${pairTraitsHTML(goalTraits, 'この子', SHTCTB)}${g.genes.bliz === 2 && !secret ? '<p class="small">この子は模様のないブリザードです。SHTCTBを目指すなら、模様のあるお相手を探しましょう。</p>' : ''}</details>` : ''}
         <form id="renameForm" data-id="${g.id}" data-goto="1" class="rename">
           <label for="renameInput">なまえ</label>
           <input id="renameInput" value="${esc(g.name)}" data-auto-name="${esc(g.name)}" maxlength="10" autocomplete="off">
@@ -1392,9 +1404,10 @@
     }
     // 卵がカタカタ → パカッ → 誕生
     openSheet(`<div class="hatching"><div class="hatch-egg">${A.egg()}</div><p class="muted">カタカタ……</p></div>`);
-    setTimeout(() => sfx('crack'), 500);
-    setTimeout(() => sfx('crack'), 1050);
-    setTimeout(reveal, 1600);
+    const hatching = $('#sheetBody .hatching');
+    setTimeout(() => { if (hatching.isConnected) sfx('crack'); }, 500);
+    setTimeout(() => { if (hatching.isConnected) sfx('crack'); }, 1050);
+    setTimeout(() => { if (hatching.isConnected) reveal(); }, 1600);
   }
 
   // ---------- 操作
@@ -2046,7 +2059,7 @@
         <p class="eyebrow">この子を見てみよう</p>
         <h3 class="morph big">${esc(morph)}</h3>
         <div class="viewer3d" id="offerViewer">${L3.supported ? '' : portrait(o, st, morph)}</div>
-        ${L3.supported ? `<div class="viewer-btns">${[['face', '顔'], ['body', '全身'], ['side', '横'], ['top', '上']].map(([k, n]) => `<button class="chip" data-action="viewAngle" data-v="${k}">${n}</button>`).join('')}</div><p class="muted tiny">ドラッグで回転・ピンチで拡大</p>` : ''}
+        ${L3.supported ? `${viewAngles}<p class="muted tiny">ドラッグで回転・ピンチで拡大</p>` : ''}
         <p class="muted">${o.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${STAGE_LABEL[st]} ・ 体重 約${w}g</p>
         ${hets.length ? `<p class="het-line">${hets.map(h => 'het ' + h).join(' / ')}</p>` : ''}
         ${unseen(o) ? '<p class="new-line">図鑑にまだいない</p>' : ''}
@@ -2064,21 +2077,22 @@
       const g = S.geckos.find(x => x.id === t.dataset.id);
       if (!g) return;
       const morph = nameOf(g), hets = G.hets(g.genes), st = stageOf(g);
+      const secret = G.secretMorph(g.secretMorph), hetLine = hets.length ? `<p class="het-line">${hets.map(h => 'het ' + h).join(' / ')}</p>` : '';
       openSheet(`<div class="viewer-sheet">
         <p class="eyebrow">${esc(g.name)} ${g.sex === 'M' ? '♂' : '♀'}</p>
         <h3 class="morph big">${esc(morph)}</h3>
-        <div class="viewer3d" id="offerViewer">${L3.supported ? '' : portrait(g, st, morph)}</div>
-        ${L3.supported ? `<div class="viewer-btns">${[['face', '顔'], ['body', '全身'], ['side', '横'], ['top', '上']].map(([k, n]) => `<button class="chip" data-action="viewAngle" data-v="${k}">${n}</button>`).join('')}</div><p class="muted tiny">ドラッグで回転・ピンチで拡大</p>` : ''}
+        <div class="viewer3d" id="offerViewer"${secretArtAttr(g.secretMorph)}>${L3.supported ? '' : portrait(g, st, morph)}</div>
+        ${L3.supported ? `${viewAngles}<p class="muted tiny">ドラッグで回転・ピンチで拡大</p>` : ''}
         <p class="muted">${STAGE_LABEL[st]} ・ ${ageDays(g)}日目 ・ 体重 ${weightOf(g)}g ・ 第${g.gen}世代</p>
-        ${hets.length ? `<p class="het-line">${hets.map(h => 'het ' + h).join(' / ')}</p>` : ''}
+        ${secret ? '' : hetLine}
         <p class="behavior-note"><b>動きの傾向：${L3.behaviorProfile(g.seed).name}</b><small>${L3.behaviorProfile(g.seed).note}</small></p>
-        ${traitTable(g)}
+        ${secret ? `<details class="card guide"><summary>繁殖に使う特徴</summary>${hetLine}${traitTable(g)}</details>` : traitTable(g)}
         <h4 class="h4">家系図</h4>
         ${familyTree(g)}
         <button class="act primary wide" data-action="family" data-id="${g.id}">親・子・孫をたどる</button>
         <div class="sheet-actions"><button class="act" data-action="closeSheet">とじる</button></div></div>`);
       const el = $('#offerViewer');
-      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid });
+      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid, secretMorph: g.secretMorph });
     },
     viewAngle(t) { if (viewer) viewer.view(t.dataset.v); },
     buyGecko(t) {
@@ -2363,7 +2377,7 @@
           ${hets.map(h => `<span class="tag het">het ${h}</span>`).join('')}
         </div>
         <details class="traits" id="traits-${g.id}"${openTraits[g.id] ? ' open' : ''}>
-          <summary>この子の見た目の遺伝</summary>
+          <summary>${g.secretMorph ? '繁殖に使う特徴' : 'この子の見た目の遺伝'}</summary>
           ${traitTable(g)}
         </details>
         <div class="bars">
@@ -2544,6 +2558,11 @@
     const result = $('#dexResult'), text = `${count}種類を表示`;
     if (result && result.textContent !== text) result.textContent = text;
     const toggle = $('#dexFoundFilter'); if (toggle) toggle.setAttribute('aria-pressed', String(dexOnlyFound));
+    const secrets = $('#secretDex');
+    if (secrets) {
+      for (const card of secrets.querySelectorAll('.secret-dex-entry')) card.hidden = dexOnlyFound && card.dataset.found !== 'true';
+      secrets.hidden = !secrets.querySelector('.secret-dex-entry:not([hidden])');
+    }
   }
   ACTIONS.dexFoundFilter = () => { dexOnlyFound = !dexOnlyFound; filterDex(); };
   ACTIONS.dexDetail = t => {
@@ -2553,7 +2572,7 @@
     openSheet(`<div class="viewer-sheet dex-detail">
       <p class="eyebrow">モルフ図鑑 · ${got ? '登録済み' : '未登録'}</p>
       <h3 class="morph big">${esc(d.name)}</h3>
-      ${got && L3.supported ? `<div class="viewer-btns">${[['face', '顔'], ['body', '全身'], ['side', '横'], ['top', '上']].map(([k, n]) => `<button class="chip" data-action="viewAngle" data-v="${k}">${n}</button>`).join('')}</div>` : ''}
+      ${got && L3.supported ? viewAngles : ''}
       <div class="viewer3d${got ? '' : ' dex-unfound'}" id="dexViewer">${got && L3.supported ? '' : A.gecko(look, { stage: 'adult' })}</div>
       <p class="muted small">${got ? '代表的な成体の見た目です。同じモルフでも、色や柄には個体差があります。' : 'おむかえやふ化で登録すると、姿をじっくり見られます。'}</p>
       <div class="card guide"><h4 class="h3">見た目の特徴</h4><p>${esc(d.hint)}</p></div>
@@ -2561,16 +2580,36 @@
       <button class="act primary wide" data-action="dexGoal" data-target="${esc(d.id)}">繁殖の目標にする</button><button class="act wide" data-action="closeSheet">図鑑に戻る</button></div>`);
     if (got && L3.supported) viewer = L3.createViewer($('#dexViewer'), look);
   };
+  function secretConditions(m) {
+    const fields = m.traits?.map(({ key, min, max }) => {
+      const label = key === 'tang' ? 'タンジェリン度' : key === 'spots' && Number.isFinite(max) ? '体の斑点' : G.POLY.find(t => t.key === key).name;
+      return `<div><dt>${label}</dt><dd>${Number.isFinite(max) ? (max - 1) + '以下' : min + '以上'}</dd></div>`;
+    });
+    return `<p>${esc(m.condition)}</p>${fields ? `<dl class="secret-rules">${fields.join('')}</dl>`
+      : `<ul class="secret-loci">${m.loci.map(key => `<li>${esc(G.LOCI.find(l => l.key === key).name)}</li>`).join('')}</ul>`}`;
+  }
+  const secretLook = m => ({ genes: {}, tang: 0, seed: 1, stage: 'adult', secretMorph: m.id });
+  function secretDexSection() {
+    const entries = G.SECRET_MORPHS.map((m, i) => S.secretDex[m.id]
+      ? `<button type="button" class="secret-dex-entry secret-dex-found" data-found="true" data-action="secretDexDetail" data-id="${m.id}">
+        <span class="secret-dex-portrait"${secretArtAttr(m.id)}>${portrait(secretLook(m), 'adult', '')}</span>
+        <b>${esc(m.name)}</b><span aria-hidden="true">›</span></button>`
+      : `<article class="secret-dex-entry" data-found="false"><h4>未登録${'①②③'[i]}</h4>${secretConditions(m)}</article>`);
+    return `<section id="secretDex" class="secret-dex" aria-labelledby="secretDexTitle"><h3 class="h3" id="secretDexTitle">特別なモルフ</h3>${entries.join('')}</section>`;
+  }
+  ACTIONS.secretDexDetail = t => {
+    const m = G.secretMorph(t.dataset.id);
+    if (!m || !G.dexComplete(S.dex) || !S.secretDex[m.id]) return;
+    const look = secretLook(m);
+    openSheet(`<div class="viewer-sheet dex-detail">
+      <p class="eyebrow">架空のモルフ</p><h3 class="morph big">${esc(m.name)}</h3>
+      <div class="viewer3d" id="dexViewer"${secretArtAttr(m.id)}>${L3.supported ? '' : portrait(look, 'adult', m.name)}</div>
+      ${L3.supported ? viewAngles : ''}<p class="secret-hint">${esc(m.hint)}</p>
+      <div class="card guide"><h4 class="h3">ふ化の条件</h4>${secretConditions(m)}</div>
+      <button class="act wide" data-action="closeSheet">図鑑に戻る</button></div>`);
+    if (L3.supported) viewer = L3.createViewer($('#dexViewer'), look);
+  };
   function renderDex() {
-    const found = G.DEX.filter(d => S.dex[d.id]).length;
-    const extra = Object.keys(S.names).filter(n => !G.DEX.some(d => d.name === n)).sort();
-    const cards = G.DEX.map((d, i) => {
-      const got = !!S.dex[d.id];
-      const look = { ...d.rep, seed: 1000 + i * 7919 };
-      if (!got && !dexSilhouettes.has(d.id)) dexSilhouettes.set(d.id, A.gecko(look, { stage: 'adult' }));
-      const art = got ? portrait(look, 'adult', d.name) : dexSilhouettes.get(d.id);
-      return `<button type="button" class="dex-card${got ? '' : ' locked'}" data-action="dexDetail" data-id="${esc(d.id)}" data-found="${got}" aria-label="${esc(d.name)}・${got ? '登録済み' : '未登録'}の詳細"><span class="dex-art">${art}</span><b>${esc(d.name)}</b><span class="dex-state">${got ? '✓ 登録済み' : '未登録 · 作り方を見る'}</span></button>`;
-    }).join('');
     const dtab = S.dexTab || 'dex';
     const dtabs = `<div class="shop-tabs three" role="tablist">${[['dex', '図鑑'], ['show', '品評会'], ['rec', '実績']].map(([k, n]) => `<button role="tab" aria-selected="${dtab === k}" class="${dtab === k ? 'on' : ''}" data-action="dexTab" data-tab="${k}">${n}${k === 'rec' ? achBadge() : ''}</button>`).join('')}</div>`;
     if (dtab === 'rec') {
@@ -2583,11 +2622,21 @@
       if (html !== dexHTML) { setHTML($('#view-dex'), html); dexHTML = html; }
       return;
     }
+    const found = dexCount(), special = found === G.DEX.length ? secretDexSection() : '';
+    const extra = Object.keys(S.names).filter(n => !G.DEX.some(d => d.name === n)).sort();
+    const cards = G.DEX.map((d, i) => {
+      const got = !!S.dex[d.id];
+      const look = { ...d.rep, seed: 1000 + i * 7919 };
+      if (!got && !dexSilhouettes.has(d.id)) dexSilhouettes.set(d.id, A.gecko(look, { stage: 'adult' }));
+      const art = got ? portrait(look, 'adult', d.name) : dexSilhouettes.get(d.id);
+      return `<button type="button" class="dex-card${got ? '' : ' locked'}" data-action="dexDetail" data-id="${esc(d.id)}" data-found="${got}" aria-label="${esc(d.name)}・${got ? '登録済み' : '未登録'}の詳細"><span class="dex-art">${art}</span><b>${esc(d.name)}</b><span class="dex-state">${got ? '✓ 登録済み' : '未登録 · 作り方を見る'}</span></button>`;
+    }).join('');
     const html = `
       <h2 class="h2">モルフ図鑑 <small class="muted">${found} / ${G.DEX.length}</small></h2>
       ${dtabs}
       <div class="dex-progress" role="progressbar" aria-label="図鑑の達成度" aria-valuemin="0" aria-valuemax="${G.DEX.length}" aria-valuenow="${found}"><span style="width:${found / G.DEX.length * 100}%"></span></div>
       <div class="dex-search"><button class="chip" id="dexFoundFilter" data-action="dexFoundFilter" aria-pressed="false">登録済みだけ</button></div>
+      ${special}
       <p class="muted small" id="dexResult" aria-live="polite"></p>
       <div class="dex-grid">${cards}</div>
       ${extra.length ? `<h3 class="h3">これまでに出会ったモルフ名 <small class="muted">${extra.length}種</small></h3><div class="tags">${extra.map(n => `<span class="tag">${esc(n)}</span>`).join('')}</div>` : ''}
@@ -4097,7 +4146,7 @@
       const done = img => {
         const PH = 560;
         rr(60, 160, W - 120, PH, 36); x.save(); x.clip();
-        x.fillStyle = '#EFE3C9'; x.fillRect(60, 160, W - 120, PH);
+        x.fillStyle = window.LeopaSecretArt.palette(g.secretMorph)?.background || '#EFE3C9'; x.fillRect(60, 160, W - 120, PH);
         if (img) { const k = Math.max((W - 120) / img.width, PH / img.height); const iw = img.width * k, ih = img.height * k; x.drawImage(img, 60 + (W - 120 - iw) / 2, 160 + (PH - ih) / 2, iw, ih); }
         x.restore();
         x.textBaseline = 'alphabetic';
@@ -4125,7 +4174,7 @@
         const par = g.parents ? `${g.parents.mom ? g.parents.mom.name : '？'} × ${g.parents.dad ? g.parents.dad.name : '？'}` : 'ショップからおむかえ';
         x.fillStyle = '#5A4630'; x.font = font(700, 30);
         x.fillText(K(`両親：${par}`), 72, y);
-        const notes = traitRows(g).filter(r => r.v >= 75 || (r.v <= 25 && !r.quietLow)).slice(0, 3).map(r => `${r.name}：${r.v >= 75 ? r.hi : r.lo}`);
+        const notes = g.secretMorph ? [] : traitRows(g).filter(r => r.v >= 75 || (r.v <= 25 && !r.quietLow)).slice(0, 3).map(r => `${r.name}：${r.v >= 75 ? r.hi : r.lo}`);
         const tro = (S.trophies || []).filter(t => t.name === g.name).length;
         const extra = notes.concat(tro ? [`トロフィー・リボン ${tro}こ`] : []);
         if (extra.length) {
@@ -4294,6 +4343,10 @@
       buy: () => { tone(660, 0.1, 'triangle', 0.1); tone(990, 0.16, 'triangle', 0.1, 0.08); },
       crack: () => noise(0.09, 0.7, 0, 1600),
       hatch: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, i * 0.1)),
+      secretHatch: () => {
+        tone(349, 0.92, 'sine', 0.055);
+        [523, 698, 880, 1047, 1319].forEach((f, i) => tone(f, 0.63, 'sine', 0.08, i * 0.095));
+      },
       lay: () => tone(420, 0.25, 'sine', 0.12, 0, 640),
     })[kind]?.();
   }

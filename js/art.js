@@ -21,7 +21,11 @@
     };
   }
 
-  function colors(genes, tang, stage, poly) {
+  function colors(genes, tang, stage, poly, secretMorph) {
+    if (secretMorph) {
+      const special = root.LeopaSecretArt?.palette(secretMorph);
+      if (special) return special;
+    }
     const s = genes.snow || 0, a = genes.alb === 2, e = genes.ecl === 2, b = genes.bliz === 2;
     // 黄色み（タンジェリン度）：ノーマルのくすんだ黄 → ハイイエローのあざやかな黄 → タンジェリンの濃いオレンジ
     let base = tang <= 55 ? mix('#DDAE40', '#EDC22C', Math.max(0, tang - 15) / 40) : mix('#EDC22C', '#EE7C08', Math.min(1, (tang - 55) / 20));
@@ -112,28 +116,53 @@
     return out;
   }
 
+  function secretGradient(c, id) {
+    const stops = c.secret === 'gold'
+      ? [[0, '#A95719'], [0.24, '#F6C14E'], [0.47, '#FFF1B4'], [0.67, '#CE8B20'], [1, '#9C5119']]
+      : c.secret === 'stardust' ? [[0, c.outline], [0.32, c.base], [0.51, '#686CAF'], [0.69, '#3A3974'], [1, c.outline]] : c.ramp;
+    const direction = c.secret === 'prism' ? 'x2="0%" y2="100%"' : 'x2="100%" y2="0%"';
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0%" y1="0%" ${direction}>${stops.map(([at, color]) => `<stop offset="${at}" stop-color="${color}"/>`).join('')}</linearGradient>`;
+  }
+  function secretPattern(c) {
+    const rand = prng(84219), count = c.secret === 'stardust' ? 82 : 34;
+    let out = '';
+    for (let i = 0; i < count; i++) {
+      const x = 32 + rand() * 36, y = 17 + rand() * 177;
+      const r = 0.28 + rand() * (c.secret === 'stardust' ? 0.85 : 0.6);
+      const tint = c.particles[i % c.particles.length];
+      out += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r.toFixed(2)}" fill="${tint}" opacity=".58"/>`;
+    }
+    const stars = c.secret === 'stardust' ? root.LeopaSecretArt.stars : c.secret === 'gold' ? [[0.40, 0.12, 6], [0.59, 0.40, 7], [0.46, 0.59, 5], [0.53, 0.77, 6]] : [];
+    for (const [u, v, size] of stars) {
+      const d = size * 0.33, x = (u - 0.5) * 43 + 50, y = 18 + 175 * v;
+      out += `<path d="M0 ${-d} Q.2 -.2 ${d} 0 Q.2 .2 0 ${d} Q-.2 .2 ${-d} 0 Q-.2 -.2 0 ${-d}Z" transform="translate(${x} ${y})" fill="#FFFDF2"/>`;
+    }
+    return out;
+  }
+
   /* g: { genes, tang, seed }  opt: { stage, gravid, shed, label } */
   function gecko(g, opt) {
     opt = opt || {};
     const id = 'lg' + (++uid);
     const stage = opt.stage || 'adult';
-    const c = colors(g.genes, g.tang, stage, g.poly);
+    const c = colors(g.genes, g.tang, stage, g.poly, g.secretMorph);
 
     const legs = LEGS.map(([cls, d, [ex, ey], origin, front]) => {
       const dir = front ? -1 : 1;
+      const legColor = c.secret ? (front ? c.front : c.rear) : c.base;
       const toes = [[-3, -0.5 * dir], [0, 3 * dir], [3, -0.5 * dir]]
-        .map(([tx, ty]) => `<circle cx="${ex + tx}" cy="${ey + ty}" r="2" fill="${c.base}" stroke="${c.outline}" stroke-width=".8"/>`).join('');
+        .map(([tx, ty]) => `<circle cx="${ex + tx}" cy="${ey + ty}" r="2" fill="${c.secret ? c.claw : c.base}" stroke="${c.outline}" stroke-width=".8"/>`).join('');
       return `<g class="leg ${cls}" style="transform-origin:${origin}">` +
         `<path d="${d}" stroke="${c.outline}" stroke-width="9" stroke-linecap="round" fill="none"/>` +
-        `<path d="${d}" stroke="${c.base}" stroke-width="6" stroke-linecap="round" fill="none"/>${toes}</g>`;
+        `<path d="${d}" stroke="${legColor}" stroke-width="6" stroke-linecap="round" fill="none"/>${toes}</g>`;
     }).join('');
 
     const outline = drawShapes(() => `fill="${c.outline}" stroke="${c.outline}" stroke-width="3.2"`);
-    const fill = drawShapes(p => `fill="${p === 'tail' ? c.tail : c.base}"`);
+    const fill = drawShapes(p => `fill="${c.secret ? `url(#${id}g)` : p === 'tail' ? c.tail : c.base}"`);
     const clip = `<clipPath id="${id}c">${drawShapes(() => '')}</clipPath>`;
     const gloss = '<ellipse cx="45" cy="88" rx="7" ry="20" fill="#fff" opacity=".13"/><ellipse cx="45" cy="38" rx="6" ry="7" fill="#fff" opacity=".12"/>';
     // 抱卵中はおなかが透けて卵が見える
-    const eggs = opt.gravid ? '<ellipse cx="43.5" cy="102" rx="5" ry="8.5" fill="#FFF4E8" opacity=".6"/><ellipse cx="56.5" cy="102" rx="5" ry="8.5" fill="#FFF4E8" opacity=".6"/>' : '';
+    const eggs = opt.gravid && !c.secret ? '<ellipse cx="43.5" cy="102" rx="5" ry="8.5" fill="#FFF4E8" opacity=".6"/><ellipse cx="56.5" cy="102" rx="5" ry="8.5" fill="#FFF4E8" opacity=".6"/>' : '';
     const shed = opt.shed ? `<g opacity=".5">${drawShapes(() => 'fill="#FFFFFF"')}</g>` : '';
     const eyes = [[35.5, 35], [64.5, 35]].map(([x, y]) =>
       `<g class="eye"><ellipse cx="${x}" cy="${y}" rx="4.6" ry="5.4" fill="${c.eye}" stroke="${c.outline}" stroke-width="1"/>` +
@@ -143,13 +172,17 @@
     const tongue = '<path class="tongue" d="M50 18 L50 9 M50 9 L47.5 6 M50 9 L52.5 6" stroke="#E0707E" stroke-width="2.2" stroke-linecap="round" fill="none" style="transform-origin:50px 18px"/>';
 
     return `<svg class="gsvg" viewBox="0 0 100 200" xmlns="http://www.w3.org/2000/svg"${opt.label ? ` role="img" aria-label="${opt.label}"` : ' aria-hidden="true"'}>` +
-      `<defs>${clip}</defs>${tongue}${legs}${outline}${fill}` +
-      `<g clip-path="url(#${id}c)">${pattern(c, stage, g.seed || 1, g.genes)}${gloss}${eggs}</g>` +
+      `<defs>${clip}${c.secret ? secretGradient(c, id + 'g') : ''}</defs>${tongue}${legs}${outline}${fill}` +
+      `<g clip-path="url(#${id}c)">${c.secret ? secretPattern(c) : pattern(c, stage, g.seed || 1, g.genes)}${gloss}${eggs}</g>` +
       `${shed}${nose}${eyes}</svg>`;
   }
 
   function swatch(g) {
-    const c = colors(g.genes, g.tang, 'adult', g.poly);
+    const c = colors(g.genes, g.tang, 'adult', g.poly, g.secretMorph);
+    if (c.secret) {
+      const id = 'ls' + (++uid);
+      return `<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><defs>${secretGradient(c, id)}</defs><circle cx="10" cy="10" r="8.5" fill="url(#${id})" stroke="${c.outline}" stroke-width="1.2"/><path fill="#FFF8E6" d="M11 3Q11 8 16 8Q11 8 11 13Q11 8 6 8Q11 8 11 3Z"/></svg>`;
+    }
     const dots = c.pattern ? `<circle cx="7" cy="8" r="1.8" fill="${c.spot}"/><circle cx="13" cy="11" r="1.6" fill="${c.spot}"/><circle cx="9" cy="14" r="1.3" fill="${c.spot}"/>` : '';
     return `<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="${c.base}" stroke="${c.outline}" stroke-width="1.2"/>${dots}</svg>`;
   }

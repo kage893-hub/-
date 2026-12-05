@@ -272,6 +272,34 @@
     return DEX.filter(d => d.test(g, tang, p)).map(d => d.id);
   }
 
+  const dexComplete = dex => DEX.every(d => dex[d.id]);
+  function morphCheck(id) {
+    const entry = DEX.find(d => d.id === id);
+    // 卵に保存した親の特徴で判定する。古い卵に数値の記録がなければ補って判定しない。
+    return g => !!g?.genes && !!g.poly && entry.test(normGenes(g.genes), g.tang, g.poly);
+  }
+  const shtctb = morphCheck('SHTCTB'), night = morphCheck('ブラックナイト'), galaxy = morphCheck('ギャラクシー');
+  const goldTraits = [trait('tang', 90), trait('spots', -Infinity, 4), trait('head', -Infinity, 6), trait('carrot', 80)];
+  const prismGenes = ['alb', 'ecl', 'bliz', 'snow', 'giant'];
+  const starTraits = [trait('mel', 95), trait('spots', 90)];
+  const meetsTraits = (g, traits) => traits.every(rule => inRange(traitValue(g, rule.key), rule));
+  const SECRET_MORPHS = [
+    { id: 'gold', name: 'ルミナゴールド',
+      condition: 'SHTCTB同士から、次の条件をすべて満たすSHTCTBをふ化させる。', traits: goldTraits,
+      hint: '指先からしっぽまで金色。向きを変えると、うろこに映る光が流れます。',
+      test: (g, mom, dad) => shtctb(mom) && shtctb(dad) && shtctb(g) && meetsTraits(g, goldTraits) },
+    { id: 'prism', name: 'レインボープリズム',
+      condition: '次の5種類の遺伝子を、すべて2コピーずつ持つ子をふ化させる。', loci: prismGenes,
+      hint: '赤い頭から青紫のしっぽまで、虹色がなめらかにつながります。',
+      test: g => prismGenes.every(key => g.genes[key] === 2) },
+    { id: 'stardust', name: 'スターダスト',
+      condition: 'ブラックナイトとギャラクシーのペアから、次の条件をすべて満たすギャラクシーをふ化させる。', traits: starTraits,
+      hint: '深い紺色に、青紫の天の川と小さな星の光が浮かびます。',
+      test: (g, mom, dad) => galaxy(g) && meetsTraits(g, starTraits) && ((night(mom) && galaxy(dad)) || (night(dad) && galaxy(mom))) },
+  ];
+  const secretMorph = id => id ? SECRET_MORPHS.find(m => m.id === id) : undefined;
+  const secretBirth = (g, mom, dad) => SECRET_MORPHS.find(m => m.test(g, mom, dad));
+
   // 図鑑の遺伝子条件を目標ごとに一度調べる。各遺伝子で独立に判定できるときは掛け合わせるだけ。
   const COPY_COUNTS = [0, 1, 2];
   const PARENT_DISTS = COPY_COUNTS.flatMap(m => COPY_COUNTS.map(d => locusDist(m, d)));
@@ -396,6 +424,7 @@
 
   const api = {
     LOCI, POLY, TANG_HIGH, TANG_MID, THRESH: T, DEX,
+    SECRET_MORPHS, secretMorph, secretBirth, dexComplete,
     morphName, mendelName, lineTokens, isGalaxy, hets, locusDist, breed, forecast, targetChance, targetModel, traitValue, traitCenter, normGenes, normPoly, randomPoly, dexMatches,
   };
   root.LeopaGenetics = api;
