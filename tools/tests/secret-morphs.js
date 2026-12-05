@@ -4,7 +4,8 @@ const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const G = require('../../js/genetics.js');
 const out = process.argv[2] || '/tmp/leopa-tests';
-const hiddenNames = ['？？？①', '？？？②', '？？？③'];
+const hiddenNames = ['？？？①', '？？？②', '？？？③', '？？？④'];
+const hatchMorphs = G.SECRET_MORPHS.filter(m => m.geneTest);
 fs.mkdirSync(out, { recursive: true });
 
 const look = (genes, tang, traits) => ({
@@ -95,7 +96,7 @@ assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(
     assert.equal(await select.locator('option').count(), G.DEX.length); await close();
     assert.doesNotMatch(await hatch('last-ordinary'), /レインボープリズム/);
     await close(); await tab('dex');
-    assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=false]').count(), 3);
+    assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=false]').count(), 4);
     const undiscovered = await p.locator('#secretDex').innerText();
     assert.deepEqual(await p.locator('#secretDex .secret-dex-entry h4').allTextContents(), hiddenNames);
     assert.match(undiscovered, /90以上/); assert.match(undiscovered, /95以上/);
@@ -105,11 +106,11 @@ assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(
     await p.locator('#secretDex').screenshot({ path: path.join(out, '隠しモルフの発見前の図鑑.png') });
     await p.locator('#dexFoundFilter').click(); assert.equal(await p.locator('#secretDex').isVisible(), false);
     await p.locator('#dexFoundFilter').click();
-    for (const m of G.SECRET_MORPHS) await p.locator(`#secretDex [data-action=dexGoal][data-target=${m.id}]`).click();
+    for (const m of hatchMorphs) await p.locator(`#secretDex [data-action=dexGoal][data-target=${m.id}]`).click();
     await planner();
-    assert.equal(await select.locator('option').count(), G.DEX.length + 3);
+    assert.equal(await select.locator('option').count(), G.DEX.length + hiddenNames.length);
     const targetNames = await select.locator('option').allTextContents();
-    assert.deepEqual(targetNames.slice(-3), hiddenNames);
+    assert.deepEqual(targetNames.slice(-hiddenNames.length), hiddenNames);
     await select.selectOption('gold');
     assert.ok(await p.locator('.pair-candidates .pair-chance').count());
     assert.match(await p.locator('.pair-candidates .pair-chance').first().innerText(), /？？？①の予想/);
@@ -170,7 +171,7 @@ assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(
     await p.locator('[data-action=dexTab][data-tab=dex]').click();
     assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=true]').count(), 3);
     await planner(); await activeGoals();
-    for (const m of G.SECRET_MORPHS) {
+    for (const m of hatchMorphs) {
       assert.match(await p.locator('.goal-card').filter({ hasText: m.name }).innerText(), /が生まれて達成/);
     }
     await close(); await tab('dex');
@@ -182,7 +183,7 @@ assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(
 
     const proof = await p.evaluate(() => {
       const s = __leopaState(), T = _secretTest;
-      const fixed = LeopaGenetics.SECRET_MORPHS.every(m => {
+      const fixed = LeopaGenetics.SECRET_MORPHS.filter(m => m.geneTest).every(m => {
         const svg = (stage, genes, seed) => LeopaArt.gecko({ genes, seed, secretMorph: m.id }, { stage }).replace(/lg\d+/g, 'lg');
         return svg('baby', { alb: 2 }, 3) === svg('adult', { ecl: 2, snow: 2 }, 777);
       });

@@ -7,6 +7,8 @@
   const G = window.LeopaGenetics;
   const A = window.LeopaArt;
   const L3 = window.Leopa3D;
+  const YOKOZUNA = G.YOKOZUNA;
+  const SUMO_WEAR = [['tsuna', '横綱のまわし'], ['kesho', '化粧廻し'], ['oicho', '大銀杏']];
 
   const SAVE_KEY = 'leopa-together-v1';
   const MIN = 60 * 1000, HOUR = 60 * MIN;
@@ -207,7 +209,17 @@
   // ジャイアントは大きく育つ（見た目の大きさ）
   const GIANT_SIZE = [1, 1.1, 1.2], GIANT_WEIGHT = [1, 1.3, 1.7];
   const giantOf = g => (g.genes && g.genes.giant) || 0;
-  const sizeOf = g => (0.5 + 0.5 * Math.min(1, g.growth / GROWTH.max)) * GIANT_SIZE[giantOf(g)];
+  const frameOf = g => Math.abs(g.seed || 0) % 1000;
+  const giantLineOf = g => giantOf(g) === 2 && Number.isInteger(g.giantLine) ? clamp(g.giantLine, 0, YOKOZUNA.lineSteps) : 0;
+  const largeGiantParent = g => giantOf(g) === 2 && stageOf(g) === 'adult' && frameOf(g) >= 600;
+  function childGiantLine(mom, dad) {
+    if (giantOf(mom) !== 2 || giantOf(dad) !== 2) return 0;
+    const inherited = Math.min(giantLineOf(mom), giantLineOf(dad));
+    return Math.min(YOKOZUNA.lineSteps, inherited + (largeGiantParent(mom) && largeGiantParent(dad) ? 1 : 0));
+  }
+  const isYokozuna = g => g?.secretMorph === YOKOZUNA.id;
+  const sumoWearOf = g => isYokozuna(g) ? g.sumoWear || [] : [];
+  const sizeOf = g => (0.5 + 0.5 * Math.min(1, g.growth / GROWTH.max)) * GIANT_SIZE[giantOf(g)] * (1 + giantLineOf(g) * 0.012);
   const sexMark = g => g.sex === 'M' ? '♂' : '♀';
   const selected = () => S.geckos.find(g => g.id === S.selected) || null;
   const isNight = () => { const h = new Date().getHours(); return h >= 18 || h < 6; };
@@ -258,6 +270,10 @@
     if (s.calc == null) { s.calc = 10; s.dust = true; }
     // ベルアルビノ・ジャイアントの遺伝子が増えたので、そろえておく
     for (const x of [...s.geckos, ...s.eggs, ...(s.offers || []), ...(s.layBox || []), ...(s.special && s.special.offer ? [s.special.offer] : [])]) if (x.genes) x.genes = G.normGenes(x.genes);
+    for (const g of s.geckos) {
+      if (g.giantLine != null) g.giantLine = giantLineOf(g);
+      if (g.sumoWear) g.sumoWear = Array.isArray(g.sumoWear) && isYokozuna(g) ? SUMO_WEAR.map(([id]) => id).filter(id => g.sumoWear.includes(id)) : [];
+    }
     s.layBox = s.layBox || [];
     const slots = Number.isInteger(s.incubatorSlots) ? s.incubatorSlots : INCUBATOR_START;
     s.incubatorSlots = clamp(Math.floor(slots / INCUBATOR_STEP) * INCUBATOR_STEP, INCUBATOR_START, INCUBATOR_MAX);
@@ -394,6 +410,7 @@
     return {
       id: g.id, name: g.name, sex: g.sex, genes: Object.assign({}, g.genes), tang: g.tang, poly: Object.assign({}, g.poly), seed: g.seed, gen: g.gen,
       ...(g.secretMorph ? { secretMorph: g.secretMorph } : {}),
+      ...(giantOf(g) === 2 ? { growth: g.growth, giantLine: giantLineOf(g) } : {}),
       parents: depth > 0 && g.parents ? { mom: trimSnap(g.parents.mom, depth - 1), dad: trimSnap(g.parents.dad, depth - 1) } : null,
     };
   }
@@ -573,12 +590,14 @@
     S.layBox = S.layBox || [];
     const dad = g.gravid.dad;
     const temp = TEMPS.find(t => t.t === S.incTemp) || TEMPS[1];
+    const giantLine = childGiantLine(g, dad);
     for (let i = 0; i < 2; i++) {
       const child = G.breed(g, dad);
       // 産んだ卵はまず産卵床に。しるしをつけてからインキュベーターへ移す
       S.layBox.push({
         id: 'e' + (S.nextId++), genes: child.genes, tang: child.tang, poly: child.poly,
         sex: Math.random() < temp.pMale ? 'M' : 'F', temp: temp.t,
+        ...(giantLine ? { giantLine } : {}),
         laidAt: now, hatchAt: now + realDays(temp.days), mom: g.name, dad: dad.name, pmom: snap(g, 1), pdad: trimSnap(Object.assign({ sex: 'M' }, dad), 1),
         gen: Math.max(g.gen, dad.gen || 1) + 1,
       });
@@ -714,7 +733,7 @@
   }
   let viewer = null;
   const viewAngles = `<div class="viewer-btns">${[['face', '顔'], ['body', '全身'], ['side', '横'], ['top', '上']].map(([k, n]) => `<button class="chip" data-action="viewAngle" data-v="${k}">${n}</button>`).join('')}</div>`;
-  const secretArtAttr = id => G.secretMorph(id) ? ` data-secret-art="${id}"` : '';
+  const secretArtAttr = id => id !== YOKOZUNA.id && G.secretMorph(id) ? ` data-secret-art="${id}"` : '';
   function killViewer() { if (viewer) { try { viewer.destroy(); } catch (e) {} viewer = null; } }
   function closeSheet() {
     killViewer(); $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
@@ -728,7 +747,7 @@
   // ケースの中（3D）
   // ======================================================
   let tank = null;
-  let tankGid = null;
+  let tankGid = null, dohyoGecko = null;
 
   // しっぽの太さ（-0.15 ほっそり 〜 +0.35 たっぷり）
   const condOf = g => (g.cond == null ? 55 : g.cond);
@@ -741,7 +760,7 @@
   function lookOf(g) {
     // ペアリングの演出中は、まだおなかをふくらませない
     const gravid = !!g.gravid && !(pairScene && pairScene.mom === g.id);
-    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, secretMorph: g.secretMorph, tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
+    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
   }
   function initTank() {
     const box = $('#tank3d');
@@ -768,8 +787,9 @@
     tankGid = g ? g.id : null;
     $('#tankEmpty').hidden = !!g;
     if (!tank) return;
+    const cage = playSession ? { size: 'big', theme: 'wood' } : g ? cageOf(g) : null;
     tank.setGecko(g ? lookOf(g) : null);
-    tank.setCage(playSession ? { size: 'big', theme: 'wood' } : g ? cageOf(g) : null);
+    tank.setCage(cage);
     tank.setDecor(playSession ? penDecor() : g ? decorOf(g) : []);
     tank.setPoops(!playSession && g ? g.poop : 0);
     if (tank.setLeftovers) {
@@ -778,6 +798,8 @@
       tank.setWaterDirty(g && waterDirty(g, Date.now()) ? 1 : 0);
     }
     tank.setDirty(!playSession && !!g && g.clean < 35);
+    if (cage?.theme !== 'dohyo' || !isYokozuna(g)) dohyoGecko = null;
+    else if (dohyoGecko !== g.id && !editing && !document.hidden && $('#sheet').hidden && tank.startDohyo?.()) dohyoGecko = g.id;
     tankCondition(g);
     tank.setClock(clockNow(), seasonNow());
     if (g && tank.setHeat) tank.setHeat(heatOf(g));
@@ -793,7 +815,7 @@
   const photoQueue = new Map();
   let photoBusy = false;
   function portrait(g, stage, label) {
-    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph };
+    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph, sumoWear: sumoWearOf(g) };
     if (!L3.supported) return A.gecko(look, { stage: look.stage, label });
     const url = L3.photoReady(look);
     if (url) return `<img src="${url}" alt="${esc(label || '')}">`;
@@ -1016,6 +1038,7 @@
     // しっぽの栄養：ミルワームは脂肪が多いので、ほかのごはんより早くたまる
     g.cond = clamp((g.cond == null ? 55 : g.cond) + ({ cricketS: 0.8, cricket: 1.2, dubia: 1.6, worm: 3.2, paste: 1 })[kind] - (g.cond > 70 && kind !== 'worm' ? 0.6 : 0));
     grow(g, F.growth * (GROWTH.perHour / 6) * speedX() * heatInfo(heatOf(g)).growth, now);
+    checkYokozuna(g);
     if (!automatic) { g.tame = clamp(g.tame + 1); S.coins += 1; daily('fed'); }
     // はじめてのお世話ガイド中は、フンを早めに出して待たせない
     if (!g.poopAt) g.poopAt = now + (!automatic && tutStep() === 1 ? 20000 : 2 * MIN);
@@ -1246,6 +1269,25 @@
     return `${problems.length ? `<p class="notice small">${problems.join('<br>')}</p>` : '<p class="small good">この2匹はいまペアリングできます</p>'}
       <button class="act primary wide" data-action="pairFromPlan" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}" ${problems.length ? 'disabled' : ''}>この2匹でペアリングする</button>`;
   }
+  function giantLineForecast(mom, dad) {
+    if (giantOf(mom) !== 2 || giantOf(dad) !== 2) return '';
+    const bothLarge = largeGiantParent(mom) && largeGiantParent(dad);
+    return `<p class="small giant-line">子の大型化 ${childGiantLine(mom, dad)} / ${YOKOZUNA.lineSteps}段階</p>
+      ${bothLarge ? '' : '<p class="muted small">大型化を進めるには、体重の欄で「体格の大きい親候補」と表示される子同士をえらびましょう。</p>'}`;
+  }
+  function yokozunaPairAdvice(moms, dads, now) {
+    const ready = list => list.filter(g => giantOf(g) === 2 && !pairBlock(g, now));
+    const best = list => list.reduce((top, g) => !top || giantLineOf(g) > giantLineOf(top) ||
+      giantLineOf(g) === giantLineOf(top) && frameOf(g) > frameOf(top) ? g : top, null);
+    const females = ready(moms), males = ready(dads);
+    let mom = best(females), dad = best(males);
+    const largeMom = best(females.filter(largeGiantParent)), largeDad = best(males.filter(largeGiantParent));
+    if (largeMom && largeDad && childGiantLine(largeMom, largeDad) >= childGiantLine(mom, dad)) { mom = largeMom; dad = largeDad; }
+    const card = mom && dad ? `<div class="pair-card pair-advice-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${giantLineForecast(mom, dad)}
+      <button class="act ghost wide" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button>
+      ${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">いまペアリングできるスーパージャイアントのオスとメスがそろうと、おすすめが見られます。</p>';
+    return `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${card}</section>`;
+  }
   function openPairPlanner(mode) {
     const now = Date.now(), g = selected();
     const first = sex => S.geckos.find(x => x.sex === sex && !pairBlock(x, now)) || S.geckos.find(x => x.sex === sex);
@@ -1264,7 +1306,7 @@
       const options = (list, id) => `<option value="">えらんでください</option>${list.map(g => `<option value="${esc(g.id)}" ${g.id === id ? 'selected' : ''}>${esc(pairOptionLabel(g.name + ' ・ ' + nameOf(g) + (pairBlock(g, now) ? '（いまは組めません）' : '')))}</option>`).join('')}`;
       const mom = moms.find(g => g.id === pairPlan.mom), dad = dads.find(g => g.id === pairPlan.dad);
       let targetForecast = '';
-      if (mom && dad && pairPlan.fromTarget) {
+      if (mom && dad && pairPlan.fromTarget && entry.id !== YOKOZUNA.id) {
         const model = G.targetModel(entry.id), estimate = pairEstimate(model.chance(mom, dad), model.approximate);
         const parentHint = model.parentRule && !model.parentRule(mom, dad) ? entry.parentHint : '';
         targetForecast = `${estimate ? `<div class="pair-chance"><span>${esc(entry.name)}の予想</span><b>${estimate}</b></div>` : ''}
@@ -1272,13 +1314,13 @@
           ${entry.id === SHTCTB || (entry.slot && model.traits.length) ? pairTraitsHTML(pairTraitRows(model, mom, dad), '子の目安', entry.name) : ''}`;
       }
       body = `<p class="small">① 親をえらぶ → ② 予想を見る → ③ ペアリング</p>${pairPlan.fromTarget ? `<p class="small">目標：${esc(entry.name)}</p>${saveGoalButton}` : ''}<div class="pair-fields"><label for="pairPlanMom">♀ おかあさん<select id="pairPlanMom">${options(moms, pairPlan.mom)}</select></label><label for="pairPlanDad">♂ おとうさん<select id="pairPlanDad">${options(dads, pairPlan.dad)}</select></label></div>
-        ${mom && dad ? `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${targetForecast}${pairForecastHTML(mom, dad)}${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">オスとメスを1匹ずつえらぶと、子の予想が見られます。</p>'}`;
+        ${mom && dad ? `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${targetForecast}${giantLineForecast(mom, dad)}${pairForecastHTML(mom, dad)}${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">オスとメスを1匹ずつえらぶと、子の予想が見られます。</p>'}`;
     } else {
       const compareNames = (a, b) => a.name.localeCompare(b.name, 'ja');
       moms.sort(compareNames); dads.sort(compareNames);
-      const search = pairSearch(entry, moms, dads);
-      const results = () => pairSearchHTML(entry, search, moms, dads);
-      if (search.advance) pendingSearch = { advance: search.advance, results };
+      const search = entry.id === YOKOZUNA.id ? null : pairSearch(entry, moms, dads);
+      const results = () => search ? pairSearchHTML(entry, search, moms, dads) : yokozunaPairAdvice(moms, dads, now);
+      if (search?.advance) pendingSearch = { advance: search.advance, results };
       const targets = G.dexComplete(S.dex) ? G.DEX.concat(G.SECRET_MORPHS) : G.DEX;
       const targetOptions = targets.map(d => {
         const name = d.slot ? secretGoalName(d) : d.name;
@@ -1373,6 +1415,8 @@
     }
     S.eggs = S.eggs.filter(x => x !== e);
     const g = newGecko({ name: unusedName(e), sex: e.sex, genes: e.genes, tang: e.tang, poly: e.poly, growth: 0, hunger: 60, gen: e.gen, hatched: true });
+    const giantLine = giantLineOf(e);
+    if (giantLine) g.giantLine = giantLine;
     // 架空モルフの判定はふ化時だけ。通常図鑑が完成した次の卵から、保存された両親と子の特徴を使う。
     const secret = G.dexComplete(S.dex) ? G.secretBirth(g, e.pmom, e.pdad) : undefined;
     if (secret) g.secretMorph = secret.id;
@@ -1622,7 +1666,7 @@
           <li>追加の植物・橋・石・置物：<a href="https://kenney.nl/assets/nature-kit" target="_blank" rel="noopener">Kenney「Nature Kit 2.1」</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>）。大きさと高さを調整</li>
           <li>レオパ・ウェットシェルター・水入れ・ピンセット：Meshy AI で作成</li>
           <li>岩ウェットシェルター：ユーザー作成・生成の提供モデル。スマホ向けに形を軽量化し、3色に調整</li>
-          <li>和の石庭・雨の温室・珊瑚の海辺・レンガのロフト・白樺の森の背景・床・枠：ユーザーの依頼によりOpenAIの画像生成で作成</li>
+          <li>和の石庭・雨の温室・珊瑚の海辺・レンガのロフト・白樺の森の背景・床・枠と、追加ケージの背景・床：ユーザーの依頼によりOpenAIの画像生成で作成</li>
           <li>品評会の1位トロフィー3種類・追加の記念品3種類：ユーザーの依頼によりOpenAIの画像生成で作成</li>
           <li>3D表示：three.js（MIT License）</li>
         </ul>
@@ -1946,7 +1990,7 @@
       if (!['size', 'theme'].includes(kind)) return;
       const v = (kind === 'size' ? L3.CAGE_SIZES : L3.CAGE_THEMES)[id];
       const own = cageOwn(), g = selected();
-      if (!v) return;
+      if (!v || v.secret && !own[id]) return;
       let gifts = [];
       if (!own[id]) {
         if (v.expo && view !== 'expo') { toast('レプタイルズショーの会場でだけ買えます'); return; }
@@ -2092,7 +2136,7 @@
       const g = S.geckos.find(x => x.id === t.dataset.id);
       if (!g) return;
       const morph = nameOf(g), hets = G.hets(g.genes), st = stageOf(g);
-      const secret = G.secretMorph(g.secretMorph), hetLine = hets.length ? `<p class="het-line">${hets.map(h => 'het ' + h).join(' / ')}</p>` : '';
+      const secret = !isYokozuna(g) && G.secretMorph(g.secretMorph), hetLine = hets.length ? `<p class="het-line">${hets.map(h => 'het ' + h).join(' / ')}</p>` : '';
       openSheet(`<div class="viewer-sheet">
         <p class="eyebrow">${esc(g.name)} ${g.sex === 'M' ? '♂' : '♀'}</p>
         <h3 class="morph big">${esc(morph)}</h3>
@@ -2107,7 +2151,7 @@
         <button class="act primary wide" data-action="family" data-id="${g.id}">親・子・孫をたどる</button>
         <div class="sheet-actions"><button class="act" data-action="closeSheet">とじる</button></div></div>`);
       const el = $('#offerViewer');
-      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid, secretMorph: g.secretMorph });
+      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g) });
     },
     viewAngle(t) { if (viewer) viewer.view(t.dataset.v); },
     buyGecko(t) {
@@ -2392,7 +2436,7 @@
           ${hets.map(h => `<span class="tag het">het ${h}</span>`).join('')}
         </div>
         <details class="traits" id="traits-${g.id}"${openTraits[g.id] ? ' open' : ''}>
-          <summary>${g.secretMorph ? '繁殖に使う特徴' : 'この子の見た目の遺伝'}</summary>
+          <summary>${g.secretMorph && !isYokozuna(g) ? '繁殖に使う特徴' : 'この子の見た目の遺伝'}</summary>
           ${traitTable(g)}
         </details>
         <div class="bars">
@@ -2402,6 +2446,7 @@
           ${bar('せいちょう', g.growth / GROWTH.max * 100, 'var(--good)', growSide)}
         </div>
         ${weightCard(g)}
+        ${isYokozuna(g) ? sumoWardrobe(g) : ''}
         ${healthCard(g)}
         ${datesCard(g)}
         <p class="muted small">${st === 'adult' ? (g.growth >= GROWTH.max ? 'りっぱなおとなです' : 'おとなになりました。ペアリングできます') : `${STAGE_LABEL[st === 'baby' ? 'young' : 'adult']}まで あと${fmtLeft((next - g.growth) / (GROWTH.perHour * speedX() * heatInfo(heatOf(g)).growth) * HOUR)}ほど（ごはんを食べていれば）`}${g.hunger === 0 ? ' ・ おなか0が続くと、しっぽの栄養を使って少しずつ体重が減ります' : g.hunger < 60 ? ' ・ 空腹になるにつれて成長がゆっくりになります' : ''}</p>
@@ -2601,9 +2646,15 @@
       return `<div><dt>${label}</dt><dd>${Number.isFinite(max) ? (max - 1) + '以下' : min + '以上'}</dd></div>`;
     });
     return `<p>${esc(m.condition)}</p>${fields ? `<dl class="secret-rules">${fields.join('')}</dl>`
-      : `<ul class="secret-loci">${m.loci.map(key => `<li>${esc(G.LOCI.find(l => l.key === key).name)}</li>`).join('')}</ul>`}`;
+      : m.loci ? `<ul class="secret-loci">${m.loci.map(key => `<li>${esc(G.LOCI.find(l => l.key === key).name)}</li>`).join('')}</ul>` : ''}`;
   }
-  const secretLook = m => ({ genes: {}, tang: 0, seed: 1, stage: 'adult', secretMorph: m.id });
+  function secretLook(m) {
+    if (m.id === YOKOZUNA.id) {
+      const g = S.geckos.find(isYokozuna) || Object.values(S.familyRecords || {}).find(isYokozuna);
+      if (g) return { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: 'adult', secretMorph: m.id, sumoWear: sumoWearOf(g) };
+    }
+    return { genes: G.normGenes({}), tang: 0, seed: 1, stage: 'adult', secretMorph: m.id };
+  }
   function secretDexSection() {
     const entries = G.SECRET_MORPHS.map(m => S.secretDex[m.id]
       ? `<button type="button" class="secret-dex-entry secret-dex-found" data-found="true" data-action="secretDexDetail" data-id="${m.id}">
@@ -2621,7 +2672,7 @@
       <p class="eyebrow">架空のモルフ</p><h3 class="morph big">${esc(m.name)}</h3>
       <div class="viewer3d" id="dexViewer"${secretArtAttr(m.id)}>${L3.supported ? '' : portrait(look, 'adult', m.name)}</div>
       ${L3.supported ? viewAngles : ''}<p class="secret-hint">${esc(m.hint)}</p>
-      <div class="card guide"><h4 class="h3">ふ化の条件</h4>${secretConditions(m)}</div>
+      <div class="card guide"><h4 class="h3">${m.id === YOKOZUNA.id ? '発見の条件' : 'ふ化の条件'}</h4>${secretConditions(m)}</div>
       <button class="act primary wide" data-action="dexGoal" data-target="${m.id}">繁殖の目標にする</button>
       <button class="act wide" data-action="closeSheet">図鑑に戻る</button></div>`);
     if (L3.supported) viewer = L3.createViewer($('#dexViewer'), look);
@@ -2951,11 +3002,14 @@
     const matches = G.dexMatches(g.genes, g.tang, g.poly);
     let reachedSecretGoal = false;
     for (const goal of goals) if (matches.includes(goal.target) || goal.target === g.secretMorph) {
-      goal.achievedAt = Date.now(); goal.child = g.name; goal.childId = g.id;
+      finishBreedingGoal(goal, g);
       if (goal.target === g.secretMorph) reachedSecretGoal = true;
       else toast(`繁殖の目標「${goal.target}」を達成！`);
     }
     return reachedSecretGoal;
+  }
+  function finishBreedingGoal(goal, g) {
+    goal.achievedAt = Date.now(); goal.child = g.name; goal.childId = g.id;
   }
   function breedingGoalsMenu() {
     const goals = S.breedingGoals.map(goal => ({ goal, entry: breedingTarget(goal.target) })).filter(x => x.entry);
@@ -2963,11 +3017,12 @@
     openSheet(`<h3 class="sheet-title">繁殖の目標 <small>${goals.length} / 5</small></h3><p class="small">「生まれる子から探す」や図鑑から保存できます。保存したあとに生まれた子で達成します。</p>
       ${goals.map(({ goal, entry }) => {
         const mom = byId.get(goal.mom), dad = byId.get(goal.dad);
-        const both = mom && dad, chance = both ? G.targetChance(mom, dad, goal.target) : null;
+        const adultTarget = goal.target === YOKOZUNA.id;
+        const both = mom && dad, chance = both && !adultTarget ? G.targetChance(mom, dad, goal.target) : null;
         const problems = both ? pairProblems(mom, dad, now) : [];
         const estimate = chance ? pairEstimate(chance.p, chance.approximate) : '';
-        const advice = goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
-        return `<div class="card goal-card"><b>${esc(entry.name)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が生まれて達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}${entry.slot ? `<div class="small">${secretConditions(entry)}</div>` : `<p class="small">${esc(entry.hint)}</p>`}
+        const advice = adultTarget || goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${adultTarget || goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
+        return `<div class="card goal-card"><b>${esc(entry.name)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が${adultTarget ? 'ヨコヅナになって' : '生まれて'}達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}${entry.slot ? `<div class="small">${secretConditions(entry)}</div>` : `<p class="small">${esc(entry.hint)}</p>`}
           ${both ? `<p class="small">${esc(mom.name)} × ${esc(dad.name)}<br>${estimate ? `${estimate}${problems.length ? '<br>' : ' ・ '}` : ''}${problems.length ? problems.join('<br>') : 'いま組めます'}</p>` : `<p class="small">${goal.mom || goal.dad ? '保存した親がそろっていません。' : '親はまだ決めていません。'}候補を探してみよう。</p>`}
           <div class="actions">${both || !advice ? `<button class="act primary" data-action="goalOpen" data-target="${esc(goal.target)}">${both ? '親と予想を見る' : '候補を探す'}</button>` : ''}${advice}<button class="act ghost" data-action="goalRemove" data-target="${esc(goal.target)}">目標を外す</button></div></div>`;
       }).join('') || '<p class="notice">会いたいモルフを、最初の目標にしよう。</p>'}<button class="act wide" data-action="pairPlanner" data-mode="target">生まれる子から探す</button><button class="act wide" data-action="closeSheet">とじる</button>`);
@@ -3020,6 +3075,20 @@
 
   Object.assign(ACTIONS, {
     careMenu,
+    sumoWear(t) {
+      const g = selected(), item = t.dataset.item;
+      if (!isYokozuna(g) || !SUMO_WEAR.some(([id]) => id === item)) return;
+      const wear = sumoWearOf(g);
+      g.sumoWear = wear.includes(item) ? wear.filter(id => id !== item) : wear.concat(item);
+      renderView(); saveNow();
+      document.querySelector(`button[data-action="sumoWear"][data-item="${item}"]`)?.focus({ preventScroll: true });
+    },
+    dohyo() {
+      const g = selected();
+      if (!isYokozuna(g) || cageOf(g).theme !== 'dohyo' || playSession) return;
+      if (tank?.startDohyo?.()) { dohyoGecko = g.id; $('#tank3d').scrollIntoView({ block: 'nearest' }); }
+      else if (tank) toast('落ち着いてから、もういちど見てみよう');
+    },
     careFilter(t) { if (!CARE_FILTERS.some(([k]) => k === t.dataset.filter)) return; careFilter = t.dataset.filter; for (const b of document.querySelectorAll('[data-action=careFilter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === careFilter)); careRows(); },
     favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); saveNow(); careRows(); },
     careSelect(t) { if (!S.geckos.some(g => g.id === t.dataset.id)) return; finishWalk(true); if (editing) setEditing(null); S.selected = t.dataset.id; closeSheet(); switchView('case'); saveNow(); },
@@ -3283,7 +3352,11 @@
   // ---- ケージの大きさ・見た目（買うと持ち物になり、もようがえでケースごとに選べる）
   const cageOf = g => { if (!g.cage) g.cage = { size: 'std', theme: 'glass' }; return g.cage; };
   const cageDims = g => L3.CAGE_SIZES[cageOf(g).size] || L3.CAGE_SIZES.std;
-  const cageOwn = () => { if (!S.cageOwn) S.cageOwn = { std: 1, glass: 1 }; return S.cageOwn; };
+  const cageOwn = () => {
+    const own = S.cageOwn || (S.cageOwn = { std: 1, glass: 1 });
+    if (S.secretDex[YOKOZUNA.id]) own.dohyo = 1;
+    return own;
+  };
   const cageFurniture = (kind, id) => kind === 'theme' ? ((L3.CAGE_THEMES[id] || {}).furniture || []).filter(t => L3.DECOR[t]) : [];
   function cageFurnitureList(ids) {
     return `<div class="cage-furniture-list">${ids.map(id => `<div>${thumb('decor', id)}<b>${L3.DECOR[id].name}</b><small>1個</small></div>`).join('')}</div>`;
@@ -3309,7 +3382,7 @@
     return `<h3 class="h3">ケージの大きさ <small class="muted">${g ? `${esc(g.name)}のケースに使います` : ''}</small></h3>
       <div class="item-grid">${Object.entries(L3.CAGE_SIZES).map(([id, v]) => row('size', id, v)).join('')}</div>
       <h3 class="h3">ケージの見た目</h3>
-      <div class="item-grid">${Object.entries(L3.CAGE_THEMES).filter(([id, v]) => !v.expo || own[id]).map(([id, v]) => row('theme', id, v)).join('')}</div>
+      <div class="item-grid">${Object.entries(L3.CAGE_THEMES).filter(([id, v]) => own[id] || !v.expo && !v.secret).map(([id, v]) => row('theme', id, v)).join('')}</div>
       <p class="muted small">一度買えば、どのケースでも使えます。ケースごとの切りかえは「もようがえ」からもできます。</p>`;
   }
   function decorOk(g, x, z, t, skip) {
@@ -3564,7 +3637,11 @@
       if (button) button.focus({ preventScroll: true });
     },
     editStart() { if (selected()) setEditing({ sel: null, place: null }); },
-    editDone() { setEditing(null); save(); },
+    editDone() {
+      const previous = dohyoGecko;
+      setEditing(null); save();
+      if (dohyoGecko && dohyoGecko !== previous) $('#tank3d').scrollIntoView({ block: 'nearest' });
+    },
     pickDecor(t) { setEditing({ sel: null, place: editing && editing.place === t.dataset.t ? null : t.dataset.t }); },
     rotateDecor() {
       const g = selected(); const d = g && editing && decorOf(g)[editing.sel];
@@ -3610,7 +3687,7 @@
     itemPreview(t) {
       const kind = t.dataset.kind, id = t.dataset.id;
       const v = kind === 'decor' ? L3.DECOR[id] : (kind === 'size' ? L3.CAGE_SIZES : L3.CAGE_THEMES)[id];
-      if (!v) return;
+      if (!v || v.secret && !S.secretDex[v.secret]) return;
       const g = selected();
       let info = '', btn = '', bundle = '';
       if (kind === 'decor') {
@@ -3901,14 +3978,16 @@
     // 成長のS字カーブ（ベビーは小さく、ヤングで伸び、おとなでゆるやかに）
     const curve = t < 0.19 ? 3 + (t / 0.19) * 7 : t < 0.54 ? 10 + ((t - 0.19) / 0.35) * 20 : 30 + Math.pow((t - 0.54) / 0.46, 0.8) * 26;
     const sexMul = g.sex === 'M' ? 1.12 : 0.94;
-    const seedMul = 0.92 + (Math.abs(g.seed || 0) % 1000) / 1000 * 0.16; // 個体差 ±8%
-    return curve * sexMul * seedMul * GIANT_WEIGHT[giantOf(g)];
+    const seedMul = 0.92 + frameOf(g) / 1000 * 0.16; // 個体差 ±8%
+    const extra = giantLineOf(g) * (g.sex === 'M' ? 4.8 : 8.6);
+    return curve * sexMul * seedMul * GIANT_WEIGHT[giantOf(g)] + curve / 56 * extra;
   }
-  function weightOf(g) {
+  function weightOf(g, includeEggs = true) {
     let w = bodyBase(g);
     w *= 0.93 + (g.hunger / 100) * 0.1;
     w *= 0.92 + condOf(g) / 100 * 0.16;                       // しっぽの栄養（ほっそり〜たっぷり）                       // おなかが空くと軽く、満腹だと少し重く
-    if (g.gravid) w *= 1.18;                                   // 卵のぶん
+    if (includeEggs && g.gravid) w *= 1.18;                    // 卵のぶん
+    if (giantOf(g) === 2) w = Math.min(w, YOKOZUNA.maxWeight);
     return Math.round(w * 10) / 10;
   }
   function weightLog(g) {
@@ -3984,7 +4063,15 @@
     return `<div class="wbox"><div class="wmain"><small class="muted">体重</small><b>${cur}<small>g</small></b>
         ${diff != null && diff !== 0 ? `<span class="pill ${diff > 0 ? 'good' : 'warn'}">きのうより ${diff > 0 ? '＋' : ''}${diff}g</span>` : '<span class="pill">ふつう</span>'}</div>
       ${weightChart(g)}
-      <p class="muted small">${first ? `はじめて量ったのは ${first.w}g。` : ''}${STAGE_LABEL[st]}の目安は ${guide} です。</p></div>`;
+      <p class="muted small">${first ? `はじめて量ったのは ${first.w}g。` : ''}${STAGE_LABEL[st]}の目安は ${guide} です。</p>
+      ${giantOf(g) === 2 ? `<p class="small giant-line">大型化 ${giantLineOf(g)} / ${YOKOZUNA.lineSteps}段階${largeGiantParent(g) ? ' ・ 体格の大きい親候補' : ''}</p>
+        ${g.gravid ? `<p class="muted small">卵の重さを除いた体重は ${weightOf(g, false)}g です。</p>` : ''}` : ''}</div>`;
+  }
+  function sumoWardrobe(g) {
+    const wear = sumoWearOf(g);
+    return `<section class="sumo-wardrobe" aria-label="横綱の装い"><h3 class="h4">横綱の装い</h3><div class="decor-inv">
+      ${SUMO_WEAR.map(([id, name]) => `<button type="button" class="chip${wear.includes(id) ? ' on' : ''}" data-action="sumoWear" data-item="${id}" aria-pressed="${wear.includes(id)}">${name}</button>`).join('')}
+      </div>${cageOf(g).theme === 'dohyo' && L3.supported ? '<button class="act wide" data-action="dohyo">土俵入りを見る</button>' : '<p class="muted small">「もようがえ」の土俵ケージで土俵入りが見られます。</p>'}</section>`;
   }
 
   // ======================================================
@@ -4285,10 +4372,25 @@
   }
   function checkMilestones(g) {
     ensureDates(g);
+    checkYokozuna(g);
     const w = weightOf(g);
     for (const m of WEIGHT_MILES) if (w >= m) mile(g, 'w' + m, `体重が ${m}g をこえた！`, true, `${g.name}の体重が ${m}g をこえました`);
     const d = livedDays(g);
     for (const m of DAY_MILES) if (d >= m) mile(g, 'd' + m, `いっしょに暮らして ${m} 日になった`, true, `${g.name}と暮らして ${m} 日！`);
+  }
+  function checkYokozuna(g) {
+    if (g.secretMorph || giantLineOf(g) < YOKOZUNA.lineSteps || stageOf(g) !== 'adult' || !G.dexComplete(S.dex)) return;
+    const weight = weightOf(g, false);
+    if (weight <= YOKOZUNA.threshold) return;
+    const first = !S.secretDex[YOKOZUNA.id];
+    g.secretMorph = YOKOZUNA.id;
+    register(g);
+    cageOwn();
+    const goal = S.breedingGoals.find(goal => goal.target === YOKOZUNA.id && !goal.achievedAt);
+    if (goal) finishBreedingGoal(goal, g);
+    memo(g, `体重 ${weight}g を記録してヨコヅナになった！${first ? ' 土俵ケージを解禁しました。' : ''}`, true);
+    toast(first ? 'ヨコヅナを発見！土俵ケージが解禁されました' : `${g.name}がヨコヅナになりました！`);
+    save();
   }
   // 一日のはじめに、誕生日とお迎え記念日をお祝い
   function checkCelebrations() {

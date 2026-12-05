@@ -951,6 +951,120 @@
     return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(E.e1, E.e2, E.n));
   }
 
+  let brocadeTex;
+  function sumoBrocade() {
+    if (brocadeTex) return brocadeTex;
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    const silk = x.createLinearGradient(0, 0, 256, 256);
+    silk.addColorStop(0, '#9F2633'); silk.addColorStop(0.55, '#611521'); silk.addColorStop(1, '#A8323D');
+    x.fillStyle = silk; x.fillRect(0, 0, 256, 256);
+    x.strokeStyle = '#D5A45C'; x.lineWidth = 1;
+    for (let row = 0; row < 8; row++) for (let col = -1; col < 8; col++) {
+      const a = col * 37 + (row % 2) * 18, b = 49 + row * 23;
+      x.beginPath(); x.arc(a, b, 15, Math.PI, Math.PI * 2); x.stroke();
+    }
+    x.fillStyle = '#7D1F2B'; x.beginPath(); x.arc(128, 113, 50, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#E8BE70'; x.lineWidth = 3;
+    x.stroke(); x.strokeRect(7, 7, 242, 239); x.strokeRect(13, 13, 230, 227);
+    x.fillStyle = '#F2C578';
+    for (let i = 0; i < 8; i++) {
+      x.save(); x.translate(128, 113); x.rotate(i * Math.PI / 4);
+      x.beginPath(); x.ellipse(0, -19, 8, 19, 0, 0, Math.PI * 2); x.fill(); x.restore();
+    }
+    x.fillStyle = '#7D1F2B'; x.beginPath(); x.arc(128, 113, 7, 0, Math.PI * 2); x.fill();
+    return brocadeTex = canvasTexture(c, { srgb: true });
+  }
+  function addSumoWear(rootG, bones, look, U) {
+    const wear = look.secretMorph === 'yokozuna' && look.sumoWear;
+    if (!wear?.length) return;
+    const clothU = U && { ...U, uWhiteFeet: { value: 0 }, uShedOn: { value: 0 } };
+    const material = (color, extra) => {
+      const mat = phys(color, extra);
+      return clothU ? deformMaterial(mat, clothU) : mat;
+    };
+    const mesh = (group, geo, mat) => {
+      if (U) {
+        const count = geo.attributes.position.count;
+        geo.setAttribute('aLeg', new T.BufferAttribute(new Float32Array(count), 1));
+        geo.setAttribute('aPivot', new T.BufferAttribute(new Float32Array(count * 3), 3));
+        geo.setAttribute('aCy', new T.BufferAttribute(new Float32Array(count), 1));
+      }
+      const m = new T.Mesh(geo, mat); m.receiveShadow = true; group.add(m);
+    };
+    const tube = (group, points, radius, mat, closed = false) => mesh(group,
+      new T.TubeGeometry(new T.CatmullRomCurve3(points, closed), closed ? 128 : 24, radius, 7, closed), mat);
+    function attach(group, bone) {
+      if (U) rootG.add(group);
+      else { group.position.copy(boneWorld(bone)).multiplyScalar(-1); bones[bone].add(group); }
+    }
+
+    const tsuna = wear.includes('tsuna'), kesho = wear.includes('kesho');
+    if (tsuna || kesho) {
+      const waist = new T.Group(); waist.name = 'sumo-waist';
+      const z = U ? -0.48 : -0.30, y = U ? 0.55 : 0.45;
+      const rx = (U ? 0.535 : 0.636) + (look.gravid && !U ? 0.08 : 0), ry = U ? 0.316 : 0.314;
+      const belt = new T.CylinderGeometry(1, 1, tsuna ? 0.25 : 0.19, 48, 1, true);
+      belt.rotateX(Math.PI / 2); belt.scale(rx, ry, 1); belt.translate(0, y, z);
+      mesh(waist, belt, material(tsuna ? '#272540' : '#742434', { roughness: 0.82, side: T.DoubleSide }));
+      if (kesho) {
+        const silk = material('#FFFFFF', { map: sumoBrocade(), side: T.DoubleSide, roughness: 0.69, sheen: new T.Color('#8B431F') });
+        const gold = material('#E6B76C', { roughness: 0.62 });
+        for (const side of [-1, 1]) {
+          const panel = new T.PlaneGeometry(0.62, 0.48, 10, 8);
+          const p = panel.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            const horizontal = p.getX(i), vertical = p.getY(i);
+            p.setXYZ(i, side * (rx + 0.045 + 0.035 * Math.cos(horizontal * 4) - vertical * 0.1), y - 0.17 + vertical, z + horizontal);
+          }
+          panel.computeVertexNormals(); mesh(waist, panel, silk);
+          for (let i = 0; i < 11; i++) {
+            const fz = z - 0.28 + i * 0.056;
+            const tassel = new T.CylinderGeometry(0.008, 0.013, 0.045 + (i % 2) * 0.016, 5);
+            tassel.translate(side * (rx + 0.099), y - 0.427, fz); mesh(waist, tassel, gold);
+          }
+        }
+      }
+      if (tsuna) {
+        const rope = ['#FFF7E2', '#F5E6C9', '#DCD1B3'].map(c => material(c, { roughness: 0.87 }));
+        rope.forEach((mat, strand) => {
+          const points = Array.from({ length: 120 }, (_, i) => {
+            const angle = i / 120 * Math.PI * 2, twist = angle * 14 + strand * Math.PI * 2 / 3;
+            const r = 0.048 + 0.031 * Math.cos(twist);
+            return V((rx + r) * Math.cos(angle), y + (ry + r) * Math.sin(angle), z + 0.034 * Math.sin(twist));
+          });
+          tube(waist, points, 0.027, mat, true);
+        });
+        for (const side of [-1, 1]) {
+          tube(waist, [[0, 0.01, 0.06], [0.20, 0.12, 0.04], [0.22, 0.09, -0.14], [0.05, 0.02, -0.10], [0, 0.01, 0.06]]
+            .map(([x, h, d]) => V(side * x, y + ry + 0.067 + h, z + d)), 0.033, rope[0]);
+          for (const shift of [-0.14, 0.15]) {
+            const s = new T.Shape();
+            [[0, 0], [0.072, -0.036], [0.026, -0.077], [0.092, -0.123], [0.049, -0.162], [0.122, -0.225], [0.083, -0.258], [-0.015, -0.182], [0.019, -0.135], [-0.045, -0.082], [-0.01, -0.045]]
+              .forEach(([a, b], i) => i ? s.lineTo(a, b) : s.moveTo(a, b));
+            const geo = new T.ShapeGeometry(s); geo.rotateY(Math.PI / 2);
+            geo.translate(side * (rx + 0.126), y + 0.018, z + shift);
+            mesh(waist, geo, material('#FFFAEB', { side: T.DoubleSide, roughness: 0.82 }));
+          }
+        }
+      }
+      attach(waist, 'mid');
+    }
+    if (wear.includes('oicho')) {
+      const knot = new T.Group(); knot.name = 'sumo-oicho';
+      const y = U ? 0.786 : 0.724, z = U ? 1.52 : 1.56;
+      const hair = ['#211A1C', '#342729', '#251E20'].map(c => material(c, { roughness: 0.43, clearcoat: 0.18 }));
+      for (let i = -4; i <= 4; i++) {
+        const edge = Math.abs(i) / 4;
+        tube(knot, [V(i * 0.009, y - 0.025, z - 0.17), V(i * 0.013, y + 0.15, z - 0.06),
+          V(i * 0.043, y + 0.155 - edge * 0.035, z + 0.11), V(i * 0.048, y + 0.102 - edge * 0.052, z + 0.20 - edge * 0.055)], 0.034 - edge * 0.005, hair[(i + 4) % hair.length]);
+      }
+      const cord = new T.TorusGeometry(0.075, 0.012, 6, 24);
+      cord.rotateX(Math.PI / 2); cord.scale(1, 1, 0.55); cord.translate(0, y + 0.084, z - 0.049);
+      mesh(knot, cord, material('#D6B691', { roughness: 0.67 })); attach(knot, 'head');
+    }
+  }
+
   /* look: { genes, tang, poly, seed, stage, gravid, shed }  quality: 'high' | 'photo' */
   function buildGecko(look, quality, inCage = false) {
     if (MODEL.geo) return buildGeckoGLB(look, quality, inCage);
@@ -1072,6 +1186,7 @@
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = true; });
     // 頭の小物の影が顔に落ちると黒いくまに見えるので、影は落とさない
     bones.head.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    addSumoWear(rootG, bones, look);
     if (cageFx && pal.secret === 'gold') rootG.add(goldCageGlints(sparkleClock));
     const gk = { root: rootG, mesh, bones, eyeMat, eyeTex, lids, tongue, tongueBase, mouth, legs, midY: bones.mid.position.y, owned, dilated: false, sparkleClock, stillSparkle };
     pose(gk, restPose());
@@ -1169,6 +1284,7 @@
     const yawRate = clamp(motion.dyaw / dt, -2.5, 2.5);
     const U = gk.U;
     U.uPlant.value = 1;
+    const dohyo = g.act?.type === 'dohyo' && g.act.ph === 'do' ? g.act : null;
     for (let i = 0; i < 4; i++) {
       const home = MODEL.feet[i], f = gait.feet[i], timing = FOOT_TIMING[i];
       const q = ((g.phase / (Math.PI * 2) + timing.off) % 1 + 1) % 1;
@@ -1204,6 +1320,11 @@
         const digging = home.clone();
         digging.z += 0.15 * Math.cos(ph); digging.y += Math.max(0, Math.sin(ph)) * 0.09;
         target.lerp(digging, dig);
+      }
+      if (dohyo) {
+        const lift = i < 2 ? dohyo.open || 0 : i === 2 ? dohyo.left || 0 : dohyo.right || 0;
+        target.x += Math.sign(home.x) * lift * (i < 2 ? 0.12 : 0.09);
+        target.y += lift * (i < 2 ? 0.057 : 0.19);
       }
       // 急旋回や段差で届かない位置に足を固定し続けない。足を置き直し、脚を引き伸ばさない。
       const offset = target.clone().sub(home), reach = i < 2 ? 0.20 : 0.28;
@@ -1275,8 +1396,9 @@
     gk.root.updateMatrixWorld(true);
     for (const L of gk.legs) {
       const ph = P.phase + L.phaseOff;
-      const swing = L.rest + 0.42 * Math.cos(ph) * P.walk;
-      const lift = Math.max(0, -Math.sin(ph)) * P.walk;
+      const dohyo = P.dohyo, raise = dohyo && (L.front ? dohyo.open : L.side > 0 ? dohyo.right : dohyo.left) || 0;
+      const swing = L.rest + 0.42 * Math.cos(ph) * P.walk - 0.11 * raise;
+      const lift = Math.max(0, -Math.sin(ph)) * P.walk + raise;
       const up = L.side * (lift * 0.35 - L.droop);
       L.upper.rotation.y = -L.side * swing;
       L.upper.rotation.z = up;
@@ -1312,10 +1434,11 @@
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m.userData.shared) m.dispose(); });
     });
   }
-  function lookKey(look) {
+  function lookKey(look, skinOnly = false) {
     if (secretPalette(look.secretMorph)) return [MODEL.geo ? 'm' : 'p', look.secretMorph, !!look.gravid, !!look.shed].join('|');
     const p = look.poly || {};
-    return [MODEL.geo ? 'm' : 'p', look.genes.snow, look.genes.alb, look.genes.ecl, look.genes.bliz, look.genes.bell, look.genes.giant, look.tang, p.spots, p.blotch, p.head, p.carrot, p.lav, p.aberrant, p.mel, look.seed, look.stage, !!look.gravid, !!look.shed].join('|');
+    const wear = !skinOnly && look.sumoWear?.length ? '|' + look.sumoWear.slice().sort().join('.') : '';
+    return [MODEL.geo ? 'm' : 'p', look.genes.snow, look.genes.alb, look.genes.ecl, look.genes.bliz, look.genes.bell, look.genes.giant, look.tang, p.spots, p.blotch, p.head, p.carrot, p.lav, p.aberrant, p.mel, look.seed, look.stage, !!look.gravid, !!look.shed].join('|') + wear;
   }
 
   // ======================================================
@@ -1825,7 +1948,7 @@
     // 描いた模様は覚えておき、同じ子に切りかえたときは描き直さない
     const melK = Math.min(1, Math.max(0, ((look.poly && look.poly.mel) || 0) - 30) / 60);
     const special = pal.secret ? secretSkin(pal) : null;
-    const colorTex = special ? special.color : cachedTex(skinCache, 'skin|' + W + '|' + lookKey(look), () => canvasTexture(skinCanvas(pal, Object.assign({}, look, { model: true }), W, H), { srgb: true }), 8);
+    const colorTex = special ? special.color : cachedTex(skinCache, 'skin|' + W + '|' + lookKey(look, true), () => canvasTexture(skinCanvas(pal, Object.assign({}, look, { model: true }), W, H), { srgb: true }), 8);
     colorTex.wrapS = T.RepeatWrapping;
     const bump = bumpTexture(W, H);
     bump.wrapS = T.RepeatWrapping;
@@ -1905,6 +2028,7 @@
     mouthIn.scale.setScalar(0.001);
     rootG.add(mouthIn);
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = false; });
+    addSumoWear(rootG, bones, look, U);
     if (cageFx && pal.secret === 'gold') rootG.add(goldCageGlints(sparkleClock));
     const gk = {
       glb: true, root: rootG, mesh, clawMesh, U, eyes, lids, eyeMat, corneaMat, eyeTex, bones, mouth, legs: [],
@@ -2793,6 +2917,7 @@
     coralCoast: { name: '珊瑚の海辺', price: 300, furniture: ['dishCoast', 'wetCoast', 'coastShell', 'coastRock', 'coastWood'], desc: '白い流木の枠と貝殻まじりの砂。珊瑚色とターコイズで彩る海辺', floor: 'sand', tint: '#ffffff', frame: '#E0DBCC', glass: '#D7EBEF', back: 'wood', thick: true, backFull: true, floorScale: 4.4, trimStyle: 'coast', frameScale: 2.2, frameMetal: 0, frameRough: 0.8, frameTint: '#D9DFDB', backImg: 'assets/img/cage-coast-back.webp', floorImg: 'assets/img/cage-coast-floor.webp', frameImg: 'assets/img/cage-coast-frame.webp' },
     brickLoft: { name: 'レンガのロフト', price: 300, furniture: ['dishLoft', 'wetLoft', 'loftLamp', 'loftCrate', 'loftToolbox'], desc: '黒い鉄枠と銅の金具。レンガの壁とヘリンボーンの木の床があるロフト', floor: 'sand', tint: '#ffffff', frame: '#302E29', back: 'wood', thick: true, backFull: true, floorScale: 4.2, trimStyle: 'loft', frameScale: 2.4, frameMetal: 0.4, frameRough: 0.6, frameTint: '#CECECE', backImg: 'assets/img/cage-loft-back.webp', floorImg: 'assets/img/cage-loft-floor.webp', frameImg: 'assets/img/cage-loft-frame.webp' },
     birchForest: { name: '白樺の森', price: 300, furniture: ['dishBirch', 'wetBirch', 'birchStump', 'birchRoots', 'birchMossRock'], desc: '白樺の樹皮の枠と葉もようのリネン。木漏れ日の森に包まれるケージ', floor: 'sand', tint: '#ffffff', frame: '#D4CEC1', back: 'wood', thick: true, backFull: true, backTint: '#E6E0D5', floorScale: 5.4, trimStyle: 'birch', frameScale: 1.8, frameMetal: 0, frameRough: 0.9, frameTint: '#D9D5CD', backImg: 'assets/img/cage-birch-back.webp', floorImg: 'assets/img/cage-birch-floor.webp', frameImg: 'assets/img/cage-birch-frame.webp' },
+    dohyo: { name: '土俵ケージ', price: 0, secret: 'yokozuna', desc: '俵と白い仕切り線を設けた、土の土俵。ヨコヅナの土俵入りを見守れます。', floor: 'sand', tint: '#D4B78D', frame: '#574033', back: 'wood', thick: true, backFull: true, floorScale: 3.1, backImg: 'assets/img/cage-dohyo-back.webp', floorImg: 'assets/img/cage-dohyo-floor.webp' },
     // レプタイルズショーの会場でだけ買える
     expoGold: { name: 'ショー限定・ゴールド', price: 500, desc: 'チャンピオンの気分。金彩の岩壁とアールデコの飾り枠、黄金の砂と水晶のきらめき（レプタイルズショー限定）', floor: 'sand', tint: '#FFF1D2', frame: '#9A6A0E', back: 'wood', thick: true, expo: true, backFull: true, backTint: '#94733F', luxe: { metal: '#A8740E', trim: '#D9A52A', gem: '#E8F6FF', emblem: 'trophy', trimTint: '#A87A30' }, backImg: 'assets/img/cage-gold-back.webp', floorImg: 'assets/img/cage-gold-floor.webp', frameImg: 'assets/img/cage-gold-trim.webp' },
     expoNight: { name: 'ショー限定・ミッドナイト', price: 500, desc: '星降る紫晶の洞窟と、星くずの黒い砂。夜空のような紺色のフレーム（レプタイルズショー限定）', floor: 'sand', tint: '#C8D2F0', frame: '#1F2C4C', back: 'rock', thick: true, expo: true, backFull: true, luxe: { metal: '#C9CED8', trim: '#9AA6C4', gem: '#7FB2FF', glow: true, emblem: 'star' }, backImg: 'assets/img/cage-night-back.webp', floorImg: 'assets/img/cage-night-floor.webp', frameImg: 'assets/img/cage-night-trim.webp' },
@@ -3005,6 +3130,36 @@
     return g;
   }
 
+  function dohyoBits(hw, hd) {
+    const g = new T.Group(); g.name = 'dohyo-ring';
+    const count = 32, radius = Math.min(hw, hd) * 0.78, length = 2 * Math.PI * radius / count;
+    const straw = new T.InstancedMesh(new T.CylinderGeometry(0.103, 0.103, length - 0.031, 14), phys('#D7AF69', { roughness: 0.96 }), count);
+    const bandGeo = new T.TorusGeometry(0.104, 0.011, 5, 16); bandGeo.rotateX(Math.PI / 2);
+    const ties = new T.InstancedMesh(bandGeo, phys('#8F653D', { roughness: 0.93 }), count * 3);
+    const bale = new T.Object3D(), rng = prng(605);
+    for (let i = 0; i < count; i++) {
+      const a = 2 * Math.PI * i / count, r = radius + (i % 8 === 0 ? 0.1 : 0);
+      const tangent = V(-Math.sin(a), 0, Math.cos(a));
+      const base = V(r * Math.cos(a), 0.028, r * Math.sin(a));
+      bale.position.copy(base);
+      bale.quaternion.setFromUnitVectors(V(0, 1, 0), tangent);
+      bale.updateMatrix(); straw.setMatrixAt(i, bale.matrix);
+      straw.setColorAt(i, new T.Color().setScalar(0.78 + rng() * 0.22));
+      for (let j = 0; j < 3; j++) {
+        bale.position.copy(base).addScaledVector(tangent, (j - 1) * length * 0.30);
+        bale.updateMatrix(); ties.setMatrixAt(i * 3 + j, bale.matrix);
+      }
+    }
+    straw.castShadow = straw.receiveShadow = true; ties.receiveShadow = true;
+    g.add(straw, ties);
+    for (const side of [-1, 1]) {
+      const line = new T.Mesh(new T.PlaneGeometry(0.113, radius * 0.47), phys('#F4E9CA', { roughness: 1 }));
+      line.rotation.x = -Math.PI / 2; line.position.set(side * radius * 0.19, 0.005, 0); line.receiveShadow = true;
+      g.add(line);
+    }
+    return g;
+  }
+
   function makeCage(theme, hw, hd, sand) {
     const g = new T.Group(), front = [];
     const th = CAGE_THEMES[theme] || CAGE_THEMES.glass;
@@ -3076,6 +3231,7 @@
     });
     if (th.candy) g.add(candyBits(hw, hd));
     if (th.dino) g.add(dinoBits(hw, hd));
+    if (theme === 'dohyo') g.add(dohyoBits(hw, hd));
     return { group: g, floor, front };
   }
   // ---- ショップの見本写真（家具・ケージの見た目・ケージの大きさ）
@@ -3423,6 +3579,7 @@
       const size = CAGE_SIZES[c.size] ? c.size : 'std', theme = CAGE_THEMES[c.theme] ? c.theme : 'glass';
       const key = size + '|' + theme;
       if (key === cageKey) return;
+      if (theme !== 'dohyo' && st.act?.type === 'dohyo') endAct();
       const sizeChanged = !cageKey || cageKey.split('|')[0] !== size;
       cageKey = key;
       TK.hw = CAGE_SIZES[size].hw; TK.hd = CAGE_SIZES[size].hd;
@@ -3678,12 +3835,14 @@
     function setGecko(look) {
       if (!look) {
         if (st.gk) { scene.remove(st.gk.root); disposeGecko(st.gk); }
-        st.gk = null; st.id = null; st.key = '';
+        st.gk = null; st.id = null; st.key = ''; st.yokozuna = false;
         st.gait = null;
         blob.visible = false;
         return;
       }
       const key = lookKey(look);
+      st.yokozuna = look.secretMorph === 'yokozuna';
+      if (!st.yokozuna && st.act?.type === 'dohyo') endAct();
       if (look.id !== st.id) {
         Object.assign(st, { x: rand(-1.5, 2), z: rand(-0.5, 1.5), yaw: rand(-1, 1), mode: 'idle', wait: rand(8, 14), sleeping: false, stalk: 0, hidePeek: null, act: null, target: null });
         st.gait = null; st.phase = 0; st.walkW = 0; st.spd = 0; st.prevYaw = null; st.walkProgress = null; st.pauseT = 0; st.burst = null; st.idleT = null;
@@ -4789,6 +4948,14 @@
       st.mode = 'act';
       return true;
     }
+    function startDohyo() {
+      if (!st.gk || !st.yokozuna || !cageKey.endsWith('|dohyo') || !st.active || st.playpen || edit || st.act || st.shedAct || st.hand || st.pair || st.meal || st.foods.some(f => !f.refuse)) return false;
+      const to = [[0, 0], [-1.1, 0], [1.1, 0], [0, 1.1], [0, -1.1]]
+        .map(([x, z]) => ({ x, z })).find(p => freeAt(p.x, p.z, 1.05 * st.size) && surfaceAt(p.x, p.z) < 0.09);
+      if (!to) return false;
+      if (st.sleeping || st.hidePeek) wake();
+      return startAct('dohyo', { to, ph: Math.hypot(st.x - to.x, st.z - to.z) > 0.35 ? 'go' : 'do' });
+    }
     // 通常の休憩は実時間。個体の傾向を残しつつ、次々に歩き直さない。
     function calmRest() { return (st.night ? rand(8, 16) : rand(15, 30)) * st.profile.rest; }
     function endAct() { st.act = null; st.mode = 'idle'; st.wait = calmRest(); }
@@ -4856,6 +5023,24 @@
         A.pt = (A.pt || 0) - dt;
         if (A.pt <= 0) { const m = mouthWorld(); puff(m.x, m.z, S * 0.7); A.pt = 0.45; }
         if (A.t > 2.6) endAct();
+      } else if (A.type === 'dohyo') {
+        // 礼、前足を広げる姿勢、左右の四股、結びの礼。
+        const wave = (at, duration) => Math.sin(Math.PI * clamp((A.t - at) / duration, 0, 1));
+        const bow = wave(0.34, 1.08) + wave(5.38, 1.12);
+        A.open = wave(1.45, 1.25);
+        A.left = wave(2.74, 1.12);
+        A.right = wave(4.03, 1.12);
+        a.pitch = 0.29 * bow - 0.22 * A.open - 0.10 * (A.left + A.right);
+        a.drop = 0.061 + 0.07 * bow - 0.07 * A.open - 0.034 * (A.left + A.right);
+        a.tilt = 0.085 * (A.left - A.right); a.blink = 0.50 * bow;
+        if (A.t < 0.5) st.yaw += angleTo(st.yaw, 0.82) * Math.min(1, dt * 5);
+        for (const [beat, at, side] of [['firstStomp', 3.86, -1], ['secondStomp', 5.15, 1]]) {
+          if (A.t >= at && !A[beat]) {
+            const foot = st.gk.root.localToWorld(V(side * 0.67, 0, -0.64));
+            puff(foot.x, foot.z, S * 0.65); A[beat] = true;
+          }
+        }
+        if (A.t > 6.55) endAct();
       } else if (A.type === 'patrol') {
         endAct();
       } else if (A.type === 'flat') {
@@ -5197,6 +5382,7 @@
       P.tongue = st.lick > 0 ? Math.sin((0.9 - st.lick) / 0.9 * Math.PI) : 0;
       P.breathe = Math.sin(st.t * (st.sleeping ? 1.4 : 2.4));
       P.sway = 1;
+      P.dohyo = st.act?.type === 'dohyo' && st.act.ph === 'do' ? st.act : null;
       ground(st, dt, S, !!st.hand, P.drop);
       if (st.y > 0.6) seen('climb');
       if (moving && st.night) seen('night');
@@ -5312,7 +5498,7 @@
       },
       setShed(p) { st.shedP = p; },
       setStuck(on) { st.stuck = !!on; },
-      toilet, startAct, startWalkAct, peekFromHide, setPlaypen, walkTo,
+      toilet, startAct, startDohyo, startWalkAct, peekFromHide, setPlaypen, walkTo,
       setLeftovers,
       // 水のよごれ（0：きれい 〜 1：よごれ）
       setWaterDirty(k) {

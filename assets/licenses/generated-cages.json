@@ -1,6 +1,10 @@
 {
   "author": "OpenAI image generation, at the user’s request",
-  "use": "Original background, floor and frame textures for five leopard gecko enclosure themes",
+  "use": "Original background, floor and frame textures for leopard gecko enclosure themes",
+  "dohyo": [
+    { "sourceSha256": "b989cfc07120e93c4c8ce7ca676bbcd7b96f6b84d1cdbd1036df56402166ac57", "file": "assets/img/cage-dohyo-back.webp" },
+    { "sourceSha256": "509fc9eff7ed6fdc9324242b170b62955b0c258fc15ef4fd742f6d021e2bc667", "file": "assets/img/cage-dohyo-floor.webp" }
+  ],
   "processing": "Texture atlas panels extracted, resized and encoded as WebP for the game. Original generations retained outside the repository.",
   "atlases": [
     {

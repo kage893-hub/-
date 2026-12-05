@@ -283,6 +283,11 @@
   const prismGenes = ['alb', 'ecl', 'bliz', 'snow', 'giant'];
   const starTraits = [trait('mel', 95), trait('spots', 90)];
   const meetsTraits = (g, traits = []) => traits.every(rule => inRange(traitValue(g, rule.key), rule));
+  const YOKOZUNA = {
+    id: 'yokozuna', slot: '④', name: 'ヨコヅナ', lineSteps: 5, threshold: 150, maxWeight: 151,
+    condition: '体格の大きいスーパージャイアント同士を選び、大型化を5段階まで進める。その子をアダルトまで育て、卵の重さを除いた体重が150gをこえると発見できる。',
+    hint: '土俵ケージで土俵入りを披露します。横綱のまわし・化粧廻し・大銀杏で装うことができます。',
+  };
   const SECRET_MORPHS = [
     { id: 'gold', slot: '①', name: 'ルミナゴールド',
       condition: 'SHTCTB同士から、次の条件をすべて満たすSHTCTBをふ化させる。', traits: goldTraits,
@@ -298,13 +303,14 @@
       hint: '深い紺色に、青紫の天の川と小さな星の光が浮かびます。',
       parentHint: 'まずブラックナイトとギャラクシーで、オスとメスのペアをそろえましょう。',
       geneTest: galaxyGenes, parentRule: (mom, dad) => (night(mom) && galaxy(dad)) || (night(dad) && galaxy(mom)) },
+    YOKOZUNA,
   ];
   const secretMorph = id => id ? SECRET_MORPHS.find(m => m.id === id) : undefined;
   const targetEntry = id => DEX.find(d => d.id === id) || secretMorph(id);
   const secretOffspring = (m, g) => m.geneTest(g.genes) && meetsTraits(g, m.traits);
   // 繁殖予想と孵化で、親・子の遺伝子・見た目の条件を共用する。
   const secretBirth = (g, mom, dad) => SECRET_MORPHS.find(m =>
-    (!m.parentRule || m.parentRule(mom, dad)) && secretOffspring(m, g));
+    m.geneTest && (!m.parentRule || m.parentRule(mom, dad)) && secretOffspring(m, g));
 
   // 図鑑の遺伝子条件を目標ごとに一度調べる。各遺伝子で独立に判定できるときは掛け合わせるだけ。
   const COPY_COUNTS = [0, 1, 2];
@@ -403,7 +409,7 @@
   function targetModel(id) {
     if (targetModels.has(id)) return targetModels.get(id);
     const entry = targetEntry(id);
-    if (!entry) return null;
+    if (!entry || entry === YOKOZUNA) return null;
     const traits = entry.traits || [], traitChances = traits.map(traitOdds);
     const referencePoly = P({});
     const genetic = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
@@ -431,7 +437,7 @@
 
   const api = {
     LOCI, POLY, TANG_HIGH, TANG_MID, THRESH: T, DEX,
-    SECRET_MORPHS, secretMorph, secretBirth, targetEntry, dexComplete,
+    SECRET_MORPHS, YOKOZUNA, secretMorph, secretBirth, targetEntry, dexComplete,
     morphName, mendelName, lineTokens, isGalaxy, hets, locusDist, breed, forecast, targetChance, targetModel, traitValue, traitCenter, normGenes, normPoly, randomPoly, dexMatches,
   };
   root.LeopaGenetics = api;
