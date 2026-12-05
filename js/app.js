@@ -1371,8 +1371,6 @@
     const hets = G.hets(g.genes);
     const reveal = () => {
       sfx(secret ? 'secretHatch' : 'hatch');
-      const growingTowardShtctb = S.breedingGoals.some(goal => goal.target === SHTCTB && !goal.achievedAt);
-      const goalTraits = growingTowardShtctb ? G.targetModel(SHTCTB).traits.map(rule => ({ rule, value: G.traitValue(g, rule.key) })) : [];
       openSheet(`<div class="reveal${secret ? ' secret-reveal' : ''}">
         <div class="reveal-art"${secretArtAttr(g.secretMorph)}>${portrait(g, 'baby', morph)}</div>
         ${fresh.length ? `<span class="pill new">${secret ? '図鑑に新しく登録' : `図鑑に新しく登録：${fresh.map(esc).join('・')}`}</span>` : ''}
@@ -1380,8 +1378,6 @@
         <h3 class="morph big">${esc(morph)}</h3>
         <p class="muted">${g.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${esc(e.mom)} × ${esc(e.dad)} の子${!secret && hets.length ? ' ・ ' + hets.map(h => 'het ' + h).join(' / ') : ''}</p>
         ${secret ? `<p class="secret-hint">${esc(secret.hint)}</p>` : traitTable(g, true)}
-        ${goalTraits.length ? `<details class="pair-advice hatch-goal"><summary>${secret ? 'もとの特徴を' : ''}SHTCTBの目標とくらべる</summary>
-          ${pairTraitsHTML(goalTraits, 'この子', SHTCTB)}${g.genes.bliz === 2 && !secret ? '<p class="small">この子は模様のないブリザードです。SHTCTBを目指すなら、模様のあるお相手を探しましょう。</p>' : ''}</details>` : ''}
         <form id="renameForm" data-id="${g.id}" data-goto="1" class="rename">
           <label for="renameInput">なまえ</label>
           <input id="renameInput" value="${esc(g.name)}" data-auto-name="${esc(g.name)}" maxlength="10" autocomplete="off">

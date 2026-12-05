@@ -138,8 +138,9 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.locator('[data-view=dex]').click();
   await p.locator('[data-view=eggs]').click();
   await p.locator('[data-action=hatch][data-id=sht-hatch]').click();
-  await p.locator('.hatch-goal summary').click();
-  assert.deepEqual(await p.locator('.hatch-goal tbody tr td:first-of-type').allTextContents(), ['78', '23', '34', '57']);
+  await p.locator('#renameForm').waitFor();
+  assert.doesNotMatch(await p.locator('#sheetBody .reveal').textContent(), /SHTCTBの目標とくらべる/);
+  await p.locator('#sheetBody').screenshot({ path: OUT + '/ふ化のおむかえ.png', animations: 'disabled' });
   await p.locator('#renameForm button[type=submit]').click();
   assert.equal(await p.evaluate(() => __leopaState().breedingGoals.find(g => g.target === 'SHTCTB').achievedAt), 0);
 

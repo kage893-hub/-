@@ -950,7 +950,6 @@ body.sheet-open { overflow: hidden; }
 .pair-traits th:first-child { text-align:left; }
 .pair-traits thead { color:var(--muted); }
 .pair-traits td { white-space:nowrap; }
-.hatch-goal { margin:12px 0; }
 
 /* 全員のお世話をまとめて頼めるペットシッター */
 .sitter-card { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); text-align:left; font:inherit; cursor:pointer; }

@@ -61,6 +61,7 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
       delete s.secretDex;
       T.migrate(s);
       if (Object.keys(s.secretDex).length) throw Error('旧セーブで未発見のモルフが登録された');
+      s.breedingGoals.push({ target: 'SHTCTB', mom: '', dad: '', createdAt: now - 1000, achievedAt: 0, child: '', childId: '' });
       const parent = (g, sex) => ({ ...g, name: sex === 'F' ? 'おかあさん' : 'おとうさん', sex, gen: 8, seed: sex === 'F' ? 111 : 222 });
       const egg = (id, g, mom, dad) => ({ ...g, id, sex: 'F', gen: 9, temp: s.incTemp, laidAt: now - 10000, hatchAt: now - 1,
         mom: 'おかあさん', dad: 'おとうさん', pmom: mom && parent(mom, 'F'), pdad: dad && parent(dad, 'M') });
@@ -72,6 +73,7 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
       await tab('eggs');
       await p.locator('[data-action=hatch][data-id="' + id + '"]').click();
       await p.locator('#renameForm').waitFor();
+      assert.doesNotMatch(await p.locator('#sheetBody .reveal').textContent(), /SHTCTBの目標とくらべる/);
       return p.locator('.reveal h3').innerText();
     };
     await tab('dex');
