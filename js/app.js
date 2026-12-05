@@ -9,6 +9,7 @@
   const L3 = window.Leopa3D;
   const YOKOZUNA = G.YOKOZUNA;
   const SUMO_WEAR = [['tsuna', '横綱のまわし'], ['kesho', '化粧廻し'], ['oicho', '大銀杏']];
+  const DOHYO_FORMS = [['unryu', '雲竜型'], ['shiranui', '不知火型']];
 
   const SAVE_KEY = 'leopa-together-v1';
   const MIN = 60 * 1000, HOUR = 60 * MIN;
@@ -219,6 +220,7 @@
   }
   const isYokozuna = g => g?.secretMorph === YOKOZUNA.id;
   const sumoWearOf = g => isYokozuna(g) ? g.sumoWear || [] : [];
+  const dohyoFormOf = g => g.dohyoForm === 'shiranui' ? 'shiranui' : 'unryu';
   const sizeOf = g => (0.5 + 0.5 * Math.min(1, g.growth / GROWTH.max)) * GIANT_SIZE[giantOf(g)] * (1 + giantLineOf(g) * 0.012);
   const sexMark = g => g.sex === 'M' ? '♂' : '♀';
   const selected = () => S.geckos.find(g => g.id === S.selected) || null;
@@ -273,6 +275,7 @@
     for (const g of s.geckos) {
       if (g.giantLine != null) g.giantLine = giantLineOf(g);
       if (g.sumoWear) g.sumoWear = Array.isArray(g.sumoWear) && isYokozuna(g) ? SUMO_WEAR.map(([id]) => id).filter(id => g.sumoWear.includes(id)) : [];
+      if (g.dohyoForm != null) g.dohyoForm = dohyoFormOf(g);
     }
     s.layBox = s.layBox || [];
     const slots = Number.isInteger(s.incubatorSlots) ? s.incubatorSlots : INCUBATOR_START;
@@ -760,7 +763,7 @@
   function lookOf(g) {
     // ペアリングの演出中は、まだおなかをふくらませない
     const gravid = !!g.gravid && !(pairScene && pairScene.mom === g.id);
-    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
+    return { id: g.id, genes: g.genes, tang: g.tang, poly: g.poly, seed: g.seed, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), dohyoForm: dohyoFormOf(g), tame: g.tame, stage: stageOf(g), gravid, shed: !!g.shedUntil, size: sizeOf(g) };
   }
   function initTank() {
     const box = $('#tank3d');
@@ -777,6 +780,7 @@
       onDecorTap: i => decorTap(i),
       onHandling: type => onHandling(type),
       onPairing: ev => onPairing(ev),
+      onDohyoBeat: sfx,
       onObserve: on => syncObserveControls(on),
       onExplore: walkProgress,
     });
@@ -815,7 +819,7 @@
   const photoQueue = new Map();
   let photoBusy = false;
   function portrait(g, stage, label) {
-    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph, sumoWear: sumoWearOf(g) };
+    const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), dohyoForm: dohyoFormOf(g) };
     if (!L3.supported) return A.gecko(look, { stage: look.stage, label });
     const url = L3.photoReady(look);
     if (url) return `<img src="${url}" alt="${esc(label || '')}">`;
@@ -2151,7 +2155,7 @@
         <button class="act primary wide" data-action="family" data-id="${g.id}">親・子・孫をたどる</button>
         <div class="sheet-actions"><button class="act" data-action="closeSheet">とじる</button></div></div>`);
       const el = $('#offerViewer');
-      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g) });
+      if (L3.supported && el) viewer = L3.createViewer(el, { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: st, gravid: !!g.gravid, secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), dohyoForm: dohyoFormOf(g) });
     },
     viewAngle(t) { if (viewer) viewer.view(t.dataset.v); },
     buyGecko(t) {
@@ -2651,7 +2655,7 @@
   function secretLook(m) {
     if (m.id === YOKOZUNA.id) {
       const g = S.geckos.find(isYokozuna) || Object.values(S.familyRecords || {}).find(isYokozuna);
-      if (g) return { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: 'adult', secretMorph: m.id, sumoWear: sumoWearOf(g) };
+      if (g) return { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: 'adult', secretMorph: m.id, sumoWear: sumoWearOf(g), dohyoForm: dohyoFormOf(g) };
     }
     return { genes: G.normGenes({}), tang: 0, seed: 1, stage: 'adult', secretMorph: m.id };
   }
@@ -3082,6 +3086,13 @@
       g.sumoWear = wear.includes(item) ? wear.filter(id => id !== item) : wear.concat(item);
       renderView(); saveNow();
       document.querySelector(`button[data-action="sumoWear"][data-item="${item}"]`)?.focus({ preventScroll: true });
+    },
+    dohyoForm(t) {
+      const g = selected(), form = t.dataset.form;
+      if (!isYokozuna(g) || !DOHYO_FORMS.some(([id]) => id === form) || dohyoFormOf(g) === form) return;
+      g.dohyoForm = form;
+      renderView(); saveNow();
+      document.querySelector(`button[data-action="dohyoForm"][data-form="${form}"]`)?.focus({ preventScroll: true });
     },
     dohyo() {
       const g = selected();
@@ -4068,10 +4079,12 @@
         ${g.gravid ? `<p class="muted small">卵の重さを除いた体重は ${weightOf(g, false)}g です。</p>` : ''}` : ''}</div>`;
   }
   function sumoWardrobe(g) {
-    const wear = sumoWearOf(g);
+    const wear = sumoWearOf(g), form = dohyoFormOf(g);
     return `<section class="sumo-wardrobe" aria-label="横綱の装い"><h3 class="h4">横綱の装い</h3><div class="decor-inv">
       ${SUMO_WEAR.map(([id, name]) => `<button type="button" class="chip${wear.includes(id) ? ' on' : ''}" data-action="sumoWear" data-item="${id}" aria-pressed="${wear.includes(id)}">${name}</button>`).join('')}
-      </div>${cageOf(g).theme === 'dohyo' && L3.supported ? '<button class="act wide" data-action="dohyo">土俵入りを見る</button>' : '<p class="muted small">「もようがえ」の土俵ケージで土俵入りが見られます。</p>'}</section>`;
+      </div><fieldset class="dohyo-forms"><legend>土俵入りの型</legend><div class="seg">
+      ${DOHYO_FORMS.map(([id, name]) => `<button type="button" class="${form === id ? 'on' : ''}" data-action="dohyoForm" data-form="${id}" aria-pressed="${form === id}">${name}</button>`).join('')}
+      </div></fieldset>${cageOf(g).theme === 'dohyo' && L3.supported ? '<button class="act wide" data-action="dohyo">土俵入りを見る</button>' : '<p class="muted small">「もようがえ」の土俵ケージで土俵入りが見られます。</p>'}</section>`;
   }
 
   // ======================================================
@@ -4471,6 +4484,8 @@
         [523, 698, 880, 1047, 1319].forEach((f, i) => tone(f, 0.63, 'sine', 0.08, i * 0.095));
       },
       lay: () => tone(420, 0.25, 'sine', 0.12, 0, 640),
+      dohyoClap: () => { noise(0.07, 0.35, 0, 1800); tone(248, 0.14, 'triangle', 0.045, 0, 141); },
+      dohyoStomp: () => { tone(117, 0.36, 'sine', 0.26, 0, 48); tone(240, 0.18, 'triangle', 0.092, 0, 89); noise(0.25, 0.27, 0, 610); },
     })[kind]?.();
   }
   let updatingGame = false;

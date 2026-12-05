@@ -474,6 +474,8 @@ button { font: inherit; color: inherit; }
 .giant-line { color: var(--good); font-weight: 700; }
 .sumo-wardrobe { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
 .sumo-wardrobe h3, .sumo-wardrobe p { margin: 0; }
+.dohyo-forms { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+.dohyo-forms legend { padding: 0 0 6px; font-size: .88rem; font-weight: 700; }
 .wmain { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .wmain b { font-family: var(--font-display); font-weight: 400; font-size: 26px; font-variant-numeric: tabular-nums; }
 .wmain b small { font-family: var(--font-body); font-size: 14px; margin-left: 2px; }

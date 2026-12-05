@@ -188,36 +188,60 @@ async function ceremony(save) {
     await p.locator('[data-action=editStart]').click();
     await p.locator('[data-action=setCageOpt][data-id=dohyo]').click();
     await p.locator('[data-action=editDone]').click();
-    assert.equal(await p.evaluate(() => __leopaTank()._st.act?.type), 'dohyo');
+    const unryu = p.locator('[data-action=dohyoForm][data-form=unryu]');
+    const shiranui = p.locator('[data-action=dohyoForm][data-form=shiranui]');
+    assert.equal(await unryu.getAttribute('aria-pressed'), 'true');
+    assert.equal(await p.evaluate(() => __leopaTank()._st.act?.form), 'unryu');
     await p.locator('#tank3d').scrollIntoViewIfNeeded();
-    const advance = (frames, leg, draw = false) => p.evaluate(([frames, leg, draw]) => {
+    const advance = (frames, draw = false) => p.evaluate(([frames, draw]) => {
       const tank = __leopaTank(); tank.advanceDohyo(frames, draw);
       const { act, gk } = tank._st;
-      return { type: act?.type, t: act?.t, height: gk.U.uFootTarget.value[leg].y };
-    }, [frames, leg, draw]);
-    const left = await advance(198, 2, true);
-    assert.ok(left.type === 'dohyo' && left.height > 0.12, JSON.stringify(left));
-    await p.locator('#tank3d').screenshot({ path: path.join(out, 'ヨコヅナの土俵入り.png') });
-    const right = await advance(77, 3);
-    assert.ok(right.type === 'dohyo' && right.height > 0.12, JSON.stringify(right));
-    assert.equal((await advance(124, 3)).type, undefined);
-    const outfit = await p.evaluate(() => {
-      const s = __leopaState(), g = s.geckos.find(g => g.id === s.selected);
-      return Leopa3D.photo({ ...g, stage: 'adult' }, { side: true });
+      return { form: act?.form, feet: gk.U.uFootTarget.value.map(v => [v.x, v.y]), torso: gk.U.uDohyo.value.y,
+        rightStomp: !!act?.firstStomp, leftStomp: !!act?.secondStomp };
+    }, [frames, draw]);
+    const right = await advance(195, true);
+    assert.ok(right.feet[2][1] > 1.25 && right.feet[3][1] < .12, JSON.stringify(right));
+    await p.locator('#tank3d').screenshot({ path: path.join(out, '雲竜型・右四股.png') });
+    const u = await advance(159, true);
+    assert.equal(u.rightStomp, true);
+    assert.ok(u.torso > .90 && u.feet[0][0] < -1.30 && u.feet[1][0] < .44, JSON.stringify(u));
+    await p.locator('#tank3d').screenshot({ path: path.join(out, '雲竜型・せり上がり.png') });
+    const left = await advance(138);
+    assert.ok(left.feet[3][1] > 1.25 && left.feet[2][1] < .12, JSON.stringify(left));
+    assert.equal((await advance(43)).leftStomp, true);
+    const ended = await advance(124);
+    assert.equal(ended.form, undefined);
+    assert.equal(ended.torso, 0);
+
+    await shiranui.click();
+    assert.equal(await shiranui.getAttribute('aria-pressed'), 'true');
+    assert.equal(await p.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('leopa-together-v1'));
+      return s.geckos.find(g => g.id === s.selected).dohyoForm;
+    }), 'shiranui');
+    assert.equal(await p.evaluate(() => __leopaTank()._st.gk.mesh.material.map.uuid), skin);
+    await p.locator('[data-action=dohyo]').click();
+    const ready = await p.evaluate(() => {
+      const tank = __leopaTank();
+      for (let i = 0; i < 1441 && tank._st.act?.ph === 'go'; i++) tank.advanceDohyo(1, false);
+      return tank._st.act?.ph;
     });
-    assert.match(outfit, /^data:image\/png;base64,/);
-    fs.writeFileSync(path.join(out, '横綱の装い.png'), Buffer.from(outfit.split(',')[1], 'base64'));
+    assert.equal(ready, 'do');
+    const f = await advance(354, true);
+    assert.equal(f.form, 'shiranui');
+    assert.ok(f.torso > .90 && f.feet[0][0] < -1.30 && f.feet[1][0] > 1.30, JSON.stringify(f));
+    await p.locator('#tank3d').screenshot({ path: path.join(out, '不知火型・せり上がり.png') });
     await p.locator('#geckoTabs [data-action=select]').last().click();
     await p.locator('[data-action=editStart]').click();
     await p.locator('[data-action=setCageOpt][data-id=dohyo]').click();
     await p.locator('[data-action=editDone]').click();
     assert.equal(await p.evaluate(() => __leopaTank().startDohyo()), false);
-    assert.equal(await p.locator('[data-action=sumoWear]').count(), 0);
+    assert.equal(await p.locator('[data-action=sumoWear], [data-action=dohyoForm]').count(), 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
 
 breeding().then(ceremony).then(() => {
-  console.log('大型化5世代・151g上限・150gの厳密な境界・抱卵・？？？④・保存・装い・土俵ケージでの両足の四股 OK');
+  console.log('大型化5世代・151g上限・150gの厳密な境界・抱卵・？？？④・保存・装い・左右の高い四股・雲竜型と不知火型 OK');
   console.log('[]');
 }).catch(e => { console.error(e); process.exit(1); });

@@ -144,7 +144,8 @@
     const wear = g.secretMorph === 'yokozuna' && g.sumoWear;
     if (!wear?.length) return '';
     const kesho = '<path d="M33 102 Q50 108 67 102 L69 119 Q50 126 31 119 Z" fill="#862838" stroke="#E1AF63" stroke-width="1.6"/><path d="M38 107 L36 118 M43 109 L42 121 M57 109 L58 121 M62 107 L64 118" stroke="#E1AF63" stroke-width=".8"/><circle cx="50" cy="115" r="3.4" fill="#E1AF63"/>';
-    const tsuna = '<path d="M33 102 Q50 111 67 102" stroke="#C9BAA1" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M33 101 Q50 110 67 101" stroke="#FFF5DB" stroke-width="3" stroke-dasharray="2 1" fill="none" stroke-linecap="round"/><path d="M42 104 l-3 4 3 1 -3 4 M58 104 l3 4 -3 1 3 4" fill="none" stroke="#FFF9ED" stroke-width="2.2"/>';
+    const loop = g.dohyoForm === 'shiranui' ? 'M50 106 C39 104 39 96 44 97 Q49 97 50 106 C61 104 61 96 56 97 Q51 97 50 106' : 'M50 106 C40 102 42 94 49 94 C57 94 58 103 50 106';
+    const tsuna = `<path d="${loop}" fill="none" stroke="#F7E8CB" stroke-width="2.6"/><path d="M33 102 Q50 111 67 102" stroke="#C9BAA1" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M33 101 Q50 110 67 101" stroke="#FFF5DB" stroke-width="3" stroke-dasharray="2 1" fill="none" stroke-linecap="round"/><path d="M42 104 l-3 4 3 1 -3 4 M58 104 l3 4 -3 1 3 4" fill="none" stroke="#FFF9ED" stroke-width="2.2"/>`;
     const oicho = '<path d="M49 44 Q44 41 42 36 Q50 30 58 36 Q56 41 51 44 Z" fill="#251D20" stroke="#4A3435" stroke-width=".8"/><path d="M46 37 L50 43 L54 37 M48 43 L52 43" stroke="#7E5B4B" stroke-width=".65" fill="none"/>';
     return `<g class="sumo-costume">${wear.includes('kesho') ? kesho : ''}${wear.includes('tsuna') ? tsuna : ''}${wear.includes('oicho') ? oicho : ''}</g>`;
   }

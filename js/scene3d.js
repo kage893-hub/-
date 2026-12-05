@@ -1035,9 +1035,15 @@
           });
           tube(waist, points, 0.027, mat, true);
         });
+        const knotY = y + ry + 0.067;
+        if (look.dohyoForm === 'shiranui') {
+          for (const side of [-1, 1]) tube(waist, [[0, .025, .02], [.16, .19, -.04], [.25, .15, -.17], [.19, .06, -.17], [0, .025, .02]]
+            .map(([x, h, d]) => V(side * x, knotY + h, z + d)), .036, rope[0]);
+        } else {
+          tube(waist, [[0, .015, .06], [-.13, .14, -.015], [-.075, .25, -.12], [.105, .22, -.18], [.15, .10, -.13], [0, .015, .06]]
+            .map(([x, h, d]) => V(x, knotY + h, z + d)), .037, rope[0]);
+        }
         for (const side of [-1, 1]) {
-          tube(waist, [[0, 0.01, 0.06], [0.20, 0.12, 0.04], [0.22, 0.09, -0.14], [0.05, 0.02, -0.10], [0, 0.01, 0.06]]
-            .map(([x, h, d]) => V(side * x, y + ry + 0.067 + h, z + d)), 0.033, rope[0]);
           for (const shift of [-0.14, 0.15]) {
             const s = new T.Shape();
             [[0, 0], [0.072, -0.036], [0.026, -0.077], [0.092, -0.123], [0.049, -0.162], [0.122, -0.225], [0.083, -0.258], [-0.015, -0.182], [0.019, -0.135], [-0.045, -0.082], [-0.01, -0.045]]
@@ -1052,8 +1058,11 @@
     }
     if (wear.includes('oicho')) {
       const knot = new T.Group(); knot.name = 'sumo-oicho';
-      const y = U ? 0.786 : 0.724, z = U ? 1.52 : 1.56;
+      const y = U ? 0.771 : 0.714, z = U ? 1.52 : 1.56;
       const hair = ['#211A1C', '#342729', '#251E20'].map(c => material(c, { roughness: 0.43, clearcoat: 0.18 }));
+      const base = new T.SphereGeometry(1, 20, 12);
+      base.scale(.107, .072, .146); base.translate(0, y - .021, z - .095);
+      mesh(knot, base, hair[0]);
       for (let i = -4; i <= 4; i++) {
         const edge = Math.abs(i) / 4;
         tube(knot, [V(i * 0.009, y - 0.025, z - 0.17), V(i * 0.013, y + 0.15, z - 0.06),
@@ -1248,6 +1257,33 @@
   // Jagnandan & Higham (2017), doi:10.1038/s41598-017-11484-7, Table 1。
   // 数値をそのまま飼育中の速さに固定せず、ゆっくりした移動にも距離で同期させる。
   const FOOT_TIMING = [{ off: 0, duty: 0.72 }, { off: 0.5, duty: 0.72 }, { off: 0.58, duty: 0.78 }, { off: 0.08, duty: 0.78 }];
+  const DOHYO_HIP = V(0, .43, -1.03), X_AXIS = V(1, 0, 0), Z_AXIS = V(0, 0, 1);
+  const DOHYO_BEAT = { clap: 1.65, right: 3.82, left: 8.66, end: 10.9 };
+  function dohyoBodyPoint(p, rise, lean) {
+    const lift = smooth(clamp((p.z + 1.42) / .93, 0, 1));
+    const tip = smooth(clamp((p.z + 2.15) / 1.3, 0, 1));
+    return p.sub(DOHYO_HIP).applyAxisAngle(X_AXIS, -rise * lift).applyAxisAngle(Z_AXIS, lean * tip).add(DOHYO_HIP);
+  }
+  function dohyoPosture(t) {
+    const into = (a, b) => smooth(clamp((t - a) / (b - a), 0, 1));
+    const hold = (a, b, c, d) => into(a, b) * (1 - into(c, d));
+    const bow = hold(.25, .70, .81, 1.22) + hold(9.43, 9.97, 10.21, 10.73);
+    const clap = hold(1.19, 1.58, 1.65, 1.96);
+    const right = hold(2.15, 3.04, 3.54, DOHYO_BEAT.right);
+    const left = hold(7.00, 7.90, 8.36, DOHYO_BEAT.left);
+    const rising = hold(4.65, 5.72, 6.24, 6.96);
+    const crouch = hold(3.93, 4.42, 4.66, 5.22) + hold(8.66, 8.79, 8.84, 9.15);
+    const arms = hold(4.55, 5.66, 6.28, 6.96);
+    const impact = hold(DOHYO_BEAT.right - .02, DOHYO_BEAT.right + .055, DOHYO_BEAT.right + .075, DOHYO_BEAT.right + .35) +
+      hold(DOHYO_BEAT.left - .02, DOHYO_BEAT.left + .055, DOHYO_BEAT.left + .075, DOHYO_BEAT.left + .38);
+    const stance = hold(1.8, 2.42, 8.81, 9.42);
+    const shiko = Math.max(left, right);
+    return {
+      weight: hold(0, .24, 10.67, DOHYO_BEAT.end), bow, clap, crouch, arms, left, right, shiko, stance, impact,
+      rise: .98 * rising + .43 * shiko + .45 * clap - .072 * bow - .12 * crouch,
+      lean: .45 * (left - right),
+    };
+  }
   function footSurface(floorAt, x, z, scale) {
     let y = floorAt(x, z);
     // 足の中心だけでなく、指が広がる範囲の段差も避ける。
@@ -1257,9 +1293,41 @@
     }
     return y;
   }
+  function dohyoFeet(g, D, floorAt) {
+    const { root, U } = g.gk, scale = root.scale.x;
+    root.updateMatrixWorld(true);
+    const up = V(0, 1, 0).applyQuaternion(root.quaternion.clone().invert());
+    const liftArms = Math.max(D.arms, .72 * D.shiko);
+    U.uPlant.value = 1;
+    // +Z を向くレオパの右足は -X 側、左足は +X 側。
+    for (let i = 0; i < MODEL.feet.length; i++) {
+      const home = MODEL.feet[i], side = Math.sign(home.x), target = U.uFootTarget.value[i].copy(home);
+      if (i < 2) {
+        const shoulder = dohyoBodyPoint(MODEL.pivots[i].clone(), D.rise, D.lean);
+        const folded = i === 1 && g.act.form === 'unryu' ? D.arms : 0;
+        const open = V(lerp(1.42 * side, .31, folded), shoulder.y + lerp(.075, -.40, folded), shoulder.z - .18 - .21 * folded);
+        target.lerp(open, liftArms);
+        const together = V(side * .080, shoulder.y + .14, shoulder.z + .54);
+        target.lerp(together, D.clap);
+      } else {
+        const lift = i === 2 ? D.right : D.left;
+        target.x += side * (.18 * D.stance + .43 * lift);
+        target.y += 1.36 * lift;
+        target.z += .21 * lift - .07 * D.stance;
+      }
+      const world = root.localToWorld(target.clone());
+      const floor = root.worldToLocal(V(world.x, footSurface(floorAt, world.x, world.z, scale), world.z));
+      target.y = Math.max(target.y, floor.y + home.y);
+      U.uFootPlane.value[i].set(up.x, up.y, up.z, up.dot(floor) + .002);
+    }
+    g.gait = null;
+    g.walkW = 0;
+  }
   function stepFeet(g, dt, motion, floorAt, poseDrop) {
     const gk = g.gk;
     if (!gk || !gk.glb) return;
+    const D = g.act?.pose;
+    if (D?.weight > 0) { dohyoFeet(g, D, floorAt); return; }
     const scale = gk.root.scale.x, distance = Math.hypot(motion.dx, motion.dz);
     const travel = distance + Math.abs(motion.dyaw) * 0.55 * scale;
     const moving = travel > 0.00001;
@@ -1284,7 +1352,6 @@
     const yawRate = clamp(motion.dyaw / dt, -2.5, 2.5);
     const U = gk.U;
     U.uPlant.value = 1;
-    const dohyo = g.act?.type === 'dohyo' && g.act.ph === 'do' ? g.act : null;
     for (let i = 0; i < 4; i++) {
       const home = MODEL.feet[i], f = gait.feet[i], timing = FOOT_TIMING[i];
       const q = ((g.phase / (Math.PI * 2) + timing.off) % 1 + 1) % 1;
@@ -1321,11 +1388,6 @@
         digging.z += 0.15 * Math.cos(ph); digging.y += Math.max(0, Math.sin(ph)) * 0.09;
         target.lerp(digging, dig);
       }
-      if (dohyo) {
-        const lift = i < 2 ? dohyo.open || 0 : i === 2 ? dohyo.left || 0 : dohyo.right || 0;
-        target.x += Math.sign(home.x) * lift * (i < 2 ? 0.12 : 0.09);
-        target.y += lift * (i < 2 ? 0.057 : 0.19);
-      }
       // 急旋回や段差で届かない位置に足を固定し続けない。足を置き直し、脚を引き伸ばさない。
       const offset = target.clone().sub(home), reach = i < 2 ? 0.20 : 0.28;
       let corrected = offset.length() > reach;
@@ -1358,10 +1420,13 @@
     if (gk.sparkleClock && !gk.stillSparkle) gk.sparkleClock.value = P.t || 0;
     if (gk.glb) return poseGLB(gk, P);
     const B = gk.bones;
+    const D = P.dohyo;
     const s = Math.sin(P.phase);
     B.mid.position.y = gk.midY - P.drop + P.walk * Math.abs(Math.cos(P.phase)) * 0.025;
     // 歩くときは体を S 字にくねらせる
     B.chest.rotation.y = -0.2 * s * P.walk;
+    B.chest.rotation.x = -.82 * (D?.rise || 0);
+    B.mid.rotation.z = .75 * (D?.lean || 0);
     B.hip.rotation.y = 0.22 * s * P.walk;
     B.neck.rotation.y = 0.17 * s * P.walk + P.look * 0.45;
     B.head.rotation.y = P.look * 0.55;
@@ -1396,16 +1461,17 @@
     gk.root.updateMatrixWorld(true);
     for (const L of gk.legs) {
       const ph = P.phase + L.phaseOff;
-      const dohyo = P.dohyo, raise = dohyo && (L.front ? dohyo.open : L.side > 0 ? dohyo.right : dohyo.left) || 0;
-      const swing = L.rest + 0.42 * Math.cos(ph) * P.walk - 0.11 * raise;
-      const lift = Math.max(0, -Math.sin(ph)) * P.walk + raise;
+      const folded = L.front && L.side > 0 && D?.form === 'unryu';
+      const raise = D ? L.front ? Math.max(D.clap, .72 * D.shiko, D.arms * (folded ? .44 : 1)) : L.side > 0 ? D.left : D.right : 0;
+      const swing = L.rest + .42 * Math.cos(ph) * P.walk - .45 * raise + (folded ? .55 * D.arms : 0);
+      const lift = Math.max(0, -Math.sin(ph)) * P.walk + raise * 2;
       const up = L.side * (lift * 0.35 - L.droop);
       L.upper.rotation.y = -L.side * swing;
       L.upper.rotation.z = up;
       L.shoulder.getWorldPosition(_p);
       gk.root.worldToLocal(_p);
       const elbowY = _p.y - L.Lu * Math.sin(L.droop - lift * 0.35);
-      const target = 0.03 + lift * 0.09;
+      const target = 0.03 + lift * 0.09 + raise * (L.front ? .36 : .71);
       const tilt = Math.acos(clamp((elbowY - target) / L.Lf, -1, 1));
       L.elbow.rotation.z = -up + L.side * tilt;
       L.wrist.rotation.z = -L.side * tilt;
@@ -1437,7 +1503,7 @@
   function lookKey(look, skinOnly = false) {
     if (secretPalette(look.secretMorph)) return [MODEL.geo ? 'm' : 'p', look.secretMorph, !!look.gravid, !!look.shed].join('|');
     const p = look.poly || {};
-    const wear = !skinOnly && look.sumoWear?.length ? '|' + look.sumoWear.slice().sort().join('.') : '';
+    const wear = !skinOnly && look.sumoWear?.length ? '|' + look.sumoWear.slice().sort().join('.') + (look.sumoWear.includes('tsuna') && look.dohyoForm === 'shiranui' ? '.shiranui' : '') : '';
     return [MODEL.geo ? 'm' : 'p', look.genes.snow, look.genes.alb, look.genes.ecl, look.genes.bliz, look.genes.bell, look.genes.giant, look.tang, p.spots, p.blotch, p.head, p.carrot, p.lav, p.aberrant, p.mel, look.seed, look.stage, !!look.gravid, !!look.shed].join('|') + wear;
   }
 
@@ -1783,6 +1849,7 @@
   const DEFORM_GLSL = `
     uniform float uT, uPhase, uWalk, uLook, uPitch, uTilt, uCurl, uStalk, uHappy, uBreathe, uDrop, uTailFat, uTailLift, uBend, uJaw, uWag, uWhiteFeet, uFeetFrom;
     uniform float uPlant;
+    uniform vec3 uDohyo;
     uniform vec3 uFootHome[4], uFootTarget[4];
     uniform vec4 uFootPlane[4];
     // 実物のレオパにあわせたしっぽ：長さは頭からお尻までの約0.8倍、いちばん太いところは首くらいの太さ
@@ -1806,6 +1873,11 @@
       vec3 axis = cross(from, to);
       float len = length(axis);
       return len < 0.00001 ? q : rotAxis(q, axis / len, atan(len, dot(from, to)));
+    }
+    vec3 dohyoTilt(vec3 p, float z) {
+      float rise = -uDohyo.y * smoothstep(-1.42, -0.49, z);
+      float lean = uDohyo.z * smoothstep(-2.15, -0.85, z);
+      return rotZ(rotX(p, rise), lean);
     }
     vec3 leoWarp(vec3 p, float leg, float cy) {
       if (p.z < TAIL_V) p.z = TAIL_V + (p.z - TAIL_V) * TAIL_STRETCH;
@@ -1852,13 +1924,40 @@
       p.y -= uDrop > 0.0 ? uDrop * settle : uDrop;
       // 指先と爪は、休憩や歩行の姿勢でも床の下へ突き抜けない。
       if (leg > 0.5) p.y = max(0.002, p.y);
+      if (uDohyo.x > 0.0) {
+        vec3 hip = vec3(0.0, 0.43, -1.03);
+        p = hip + dohyoTilt(p - hip, p.z);
+      }
       return p;
+    }
+    vec3 dohyoLimb(vec3 p, vec3 home, vec3 target, vec4 floorPlane) {
+      vec3 anchor = leoWarp(aPivot, 0.0, aCy);
+      vec3 rest = leoWarp(p, 0.0, aCy);
+      vec3 base = leoWarp(home, 0.0, aCy) - anchor;
+      vec3 to = target - anchor;
+      vec3 axis = cross(base, to);
+      float len = length(axis);
+      float turn = atan(len, dot(base, to));
+      axis = len > 0.00001 ? axis / len : vec3(0.0, 0.0, 1.0);
+      float foot = 1.0 - smoothstep(0.09, 0.34, p.y);
+      float stretch = clamp(length(to) / max(0.01, length(base)), 0.82, 1.36);
+      vec3 palm = anchor + rotAxis(base, axis, turn) * stretch;
+      vec3 leg = anchor + rotAxis(rest - anchor, axis, turn) * stretch;
+      leg += (target - palm) * mix(0.14, 1.0, foot);
+      // 空中では足先も回し、接地したら平らに戻す。
+      float airborne = smoothstep(0.06, 0.58, dot(floorPlane.xyz, target) - floorPlane.w);
+      vec3 toes = alignAxis(p - home, vec3(0.0, 1.0, 0.0), floorPlane.xyz);
+      toes = rotAxis(toes, axis, min(turn, 1.28) * airborne * 0.83);
+      vec3 result = mix(rest, mix(leg, target + toes, foot), aLimb);
+      return result + floorPlane.xyz * max(0.0, floorPlane.w - dot(floorPlane.xyz, result)) * smoothstep(0.2, 0.9, aLimb);
     }
     vec3 leoDeform(vec3 p) {
       if (aLeg < 0.5) return leoWarp(p, aLeg, aCy);
       // WebGL 1 でも使えるように、配列の添字は定数にする。
       vec3 home = aLeg < 1.5 ? uFootHome[0] : aLeg < 2.5 ? uFootHome[1] : aLeg < 3.5 ? uFootHome[2] : uFootHome[3];
       vec3 target = aLeg < 1.5 ? uFootTarget[0] : aLeg < 2.5 ? uFootTarget[1] : aLeg < 3.5 ? uFootTarget[2] : uFootTarget[3];
+      vec4 floorPlane = aLeg < 1.5 ? uFootPlane[0] : aLeg < 2.5 ? uFootPlane[1] : aLeg < 3.5 ? uFootPlane[2] : uFootPlane[3];
+      if (uDohyo.x > 0.995) return dohyoLimb(p, home, target, floorPlane);
       if (uPlant < 0.5) {
         float off = aLeg < 1.5 ? 0.0 : aLeg < 2.5 ? 0.5 : aLeg < 3.5 ? 0.58 : 0.08;
         float duty = aLeg < 2.5 ? 0.72 : 0.78;
@@ -1881,7 +1980,6 @@
       // 指先はまとめて動かし、前腕・すね側で曲げる。爪にも同じ式を使う。
       float foot = (1.0 - smoothstep(0.08, 0.40, p.y)) * joint;
       result += (target - palmWarp) * foot;
-      vec4 floorPlane = aLeg < 1.5 ? uFootPlane[0] : aLeg < 2.5 ? uFootPlane[1] : aLeg < 3.5 ? uFootPlane[2] : uFootPlane[3];
       // 手のひら・指・爪はまとまった形を保ち、床に沿う。足首より上で曲げる。
       vec3 palmOffset = p - home;
       if (uPlant > 0.5) palmOffset = alignAxis(palmOffset, vec3(0.0, 1.0, 0.0), floorPlane.xyz);
@@ -1890,7 +1988,7 @@
       if (uPlant > 0.5) {
         result += floorPlane.xyz * max(0.0, floorPlane.w - dot(floorPlane.xyz, result)) * smoothstep(0.2, 0.9, aLimb);
       }
-      return result;
+      return uDohyo.x > 0.0 ? mix(result, dohyoLimb(p, home, target, floorPlane), uDohyo.x) : result;
     }`;
   function deformPoint(p, U) {
     const q = p.clone();
@@ -1909,6 +2007,8 @@
     w += (U.uBend ? U.uBend.value : 0) * bz * bz * (bz > 0 ? 0.07 : 0.04);
     q.x += w;
     q.y -= U.uDrop.value;
+    const D = U.uDohyo?.value;
+    if (D?.x > 0) dohyoBodyPoint(q, D.y, D.z);
     return q;
   }
   function deformMaterial(mat, U) {
@@ -1916,6 +2016,7 @@
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\n' + DEFORM_GLSL)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif (uDohyo.x > 0.0) objectNormal = dohyoTilt(objectNormal, position.z);')
         .replace('#include <begin_vertex>', 'vLeoZ = position.z;\n// 手足（付け根から先）だけを白くする目印（ギャラクシー）\nvLeoFeet = uWhiteFeet * step(0.5, aLeg) * smoothstep(uFeetFrom, uFeetFrom + 0.18, length(position.xz - aPivot.xz));\nvec3 transformed = leoDeform(vec3(position));');
       // 脱皮：まだ脱いでいない古い皮を白っぽく。頭から少しずつ脱いでいく（境目は皮がめくれて明るく）
       if (sh.fragmentShader.includes('#include <dithering_fragment>')) {
@@ -1958,6 +2059,7 @@
     const U = {};
     for (const k of ['uT', 'uPhase', 'uWalk', 'uLook', 'uPitch', 'uTilt', 'uCurl', 'uStalk', 'uHappy', 'uBreathe', 'uDrop', 'uTailFat', 'uTailLift', 'uBend', 'uJaw', 'uWag', 'uShedOn', 'uShedEdge', 'uWhiteFeet', 'uFeetFrom']) U[k] = { value: 0 };
     U.uPlant = { value: 0 };
+    U.uDohyo = { value: V(0, 0, 0) };
     U.uFootHome = { value: MODEL.feet.map(p => p.clone()) };
     U.uFootTarget = { value: MODEL.feet.map(p => p.clone()) };
     U.uFootPlane = { value: MODEL.feet.map(() => new T.Vector4(0, 1, 0, 0.002)) };
@@ -2043,8 +2145,11 @@
     U.uT.value = P.t; U.uPhase.value = P.phase; U.uWalk.value = P.walk; U.uLook.value = P.look;
     U.uPitch.value = P.pitch - 0.05; U.uTilt.value = P.tilt; U.uCurl.value = Math.min(P.curl, 1) * 0.9; U.uStalk.value = P.stalk;
     U.uHappy.value = P.happy; U.uBreathe.value = P.breathe; U.uDrop.value = P.drop - 0.04; U.uBend.value = P.bend || 0; U.uJaw.value = (P.jaw || 0) * 0.3; U.uWag.value = P.wag || 0;
+    const D = P.dohyo;
+    U.uDohyo.value.set(D?.weight || 0, D?.rise || 0, D?.lean || 0);
     const hz = 1;
     const headQ = new T.Quaternion().setFromEuler(new T.Euler(U.uPitch.value * hz, U.uLook.value * 0.6 * hz, U.uTilt.value * hz, 'ZXY'));
+    if (D?.weight > 0) headQ.premultiply(new T.Quaternion().setFromEuler(new T.Euler(-D.rise, 0, D.lean, 'ZXY')));
     for (const e of gk.eyes) {
       e.g.position.copy(deformPoint(e.C, U));
       e.g.quaternion.copy(headQ).multiply(e.baseQ);
@@ -3579,7 +3684,10 @@
       const size = CAGE_SIZES[c.size] ? c.size : 'std', theme = CAGE_THEMES[c.theme] ? c.theme : 'glass';
       const key = size + '|' + theme;
       if (key === cageKey) return;
-      if (theme !== 'dohyo' && st.act?.type === 'dohyo') endAct();
+      if (theme !== 'dohyo') {
+        if (st.act?.type === 'dohyo') endAct();
+        if (cageKey.endsWith('|dohyo')) clearDohyoBursts();
+      }
       const sizeChanged = !cageKey || cageKey.split('|')[0] !== size;
       cageKey = key;
       TK.hw = CAGE_SIZES[size].hw; TK.hd = CAGE_SIZES[size].hd;
@@ -3835,6 +3943,8 @@
     function setGecko(look) {
       if (!look) {
         if (st.gk) { scene.remove(st.gk.root); disposeGecko(st.gk); }
+        if (st.act?.type === 'dohyo') endAct();
+        clearDohyoBursts();
         st.gk = null; st.id = null; st.key = ''; st.yokozuna = false;
         st.gait = null;
         blob.visible = false;
@@ -3842,8 +3952,10 @@
       }
       const key = lookKey(look);
       st.yokozuna = look.secretMorph === 'yokozuna';
-      if (!st.yokozuna && st.act?.type === 'dohyo') endAct();
+      st.dohyoForm = look.dohyoForm === 'shiranui' ? 'shiranui' : 'unryu';
+      if (st.act?.type === 'dohyo' && (!st.yokozuna || st.act.form !== st.dohyoForm)) { endAct(); clearDohyoBursts(); }
       if (look.id !== st.id) {
+        clearDohyoBursts();
         Object.assign(st, { x: rand(-1.5, 2), z: rand(-0.5, 1.5), yaw: rand(-1, 1), mode: 'idle', wait: rand(8, 14), sleeping: false, stalk: 0, hidePeek: null, act: null, target: null });
         st.gait = null; st.phase = 0; st.walkW = 0; st.spd = 0; st.prevYaw = null; st.walkProgress = null; st.pauseT = 0; st.burst = null; st.idleT = null;
         }
@@ -4243,6 +4355,37 @@
       f.t = rand(0.6, 1.4);
     }
     const puffs = [];
+    const dohyoBursts = [];
+    let dohyoDust;
+    function clearDohyoBursts() {
+      for (const b of dohyoBursts) { scene.remove(b.group); disposeTree(b.group); }
+      dohyoBursts.length = 0;
+    }
+    function dohyoStomp(foot, scale) {
+      const group = new T.Group();
+      group.name = 'dohyo-stomp';
+      group.position.set(foot.x, surfaceAt(foot.x, foot.z) + .023, foot.z);
+      group.scale.setScalar(scale);
+      const rings = ['#B7863F', '#FFF1BC'].map((color, i) => {
+        const ring = new T.Mesh(new T.RingGeometry(i ? .90 : .91, 1, 64), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2; ring.position.y = .004 * i;
+        group.add(ring); return ring;
+      });
+      const count = 52, position = new Float32Array(count * 3), colors = new Float32Array(count * 3);
+      const speed = Array.from({ length: count }, (_, i) => {
+        const angle = i * 2.39996, reach = rand(1.25, 3.6);
+        new T.Color(i % 5 === 0 ? '#FFF3BA' : i % 2 ? '#AB804E' : '#E3C69A').toArray(colors, i * 3);
+        return V(Math.cos(angle) * reach, rand(1.1, 2.4), Math.sin(angle) * reach);
+      });
+      const particles = new T.BufferGeometry();
+      particles.setAttribute('position', new T.BufferAttribute(position, 3));
+      particles.setAttribute('color', new T.BufferAttribute(colors, 3));
+      dohyoDust ||= gradientCanvasTexture([[0, '#ffffff'], [.32, '#ffffffa7'], [1, '#ffffff00']]);
+      const dust = new T.Points(particles, new T.PointsMaterial({ map: dohyoDust, transparent: true, depthWrite: false, size: .245, vertexColors: true }));
+      dust.frustumCulled = false;
+      group.add(dust); scene.add(group);
+      dohyoBursts.push({ group, rings, dust, speed, t: 0 });
+    }
     const puffGeo = new T.SphereGeometry(0.035, 6, 4);
     function puff(x, z, S) {
       for (let i = 0; i < 7; i++) {
@@ -4259,6 +4402,19 @@
         q.m.position.x += q.vx * dt; q.m.position.y = Math.max(0.01, q.m.position.y + q.vy * dt); q.m.position.z += q.vz * dt;
         q.m.material.opacity = Math.max(0, 0.85 * (1 - q.t / 0.55));
         if (q.t > 0.55) { scene.remove(q.m); q.m.material.dispose(); puffs.splice(i, 1); }
+      }
+      for (let i = dohyoBursts.length - 1; i >= 0; i--) {
+        const b = dohyoBursts[i]; b.t += dt;
+        if (b.t >= .92) { scene.remove(b.group); disposeTree(b.group); dohyoBursts.splice(i, 1); continue; }
+        const p = b.dust.geometry.attributes.position;
+        b.speed.forEach((v, j) => p.setXYZ(j, v.x * b.t, Math.max(.014, v.y * b.t - 2.2 * b.t * b.t), v.z * b.t));
+        p.needsUpdate = true;
+        b.dust.material.opacity = (1 - b.t / .92) ** 1.4;
+        b.rings.forEach((ring, j) => {
+          const wave = clamp((b.t - j * .11) / .62, 0, 1);
+          ring.scale.setScalar(.16 + 2.08 * (1 - (1 - wave) ** 2));
+          ring.material.opacity = wave > 0 ? (1 - wave) ** 2 * (j ? .59 : .88) : 0;
+        });
       }
     }
     function catchFood(food, S) {
@@ -4948,13 +5104,19 @@
       st.mode = 'act';
       return true;
     }
+    function canStandForDohyo(x, z) {
+      return Math.hypot(x, z) <= 1.55 && freeAt(x, z, 1.5 * st.size) && surfaceAt(x, z) < .09;
+    }
     function startDohyo() {
-      if (!st.gk || !st.yokozuna || !cageKey.endsWith('|dohyo') || !st.active || st.playpen || edit || st.act || st.shedAct || st.hand || st.pair || st.meal || st.foods.some(f => !f.refuse)) return false;
-      const to = [[0, 0], [-1.1, 0], [1.1, 0], [0, 1.1], [0, -1.1]]
-        .map(([x, z]) => ({ x, z })).find(p => freeAt(p.x, p.z, 1.05 * st.size) && surfaceAt(p.x, p.z) < 0.09);
+      if (!st.gk || !st.yokozuna || !cageKey.endsWith('|dohyo') || !st.active || st.playpen || edit || ['dohyo', 'toilet'].includes(st.act?.type) || st.shedAct || st.hand || st.pair || st.meal || st.foods.some(f => !f.refuse)) return false;
+      const to = [[st.x, st.z], [0, 0], [-1.1, 0], [1.1, 0], [0, 1.1], [0, -1.1]]
+        .map(([x, z]) => ({ x, z })).find(p => canStandForDohyo(p.x, p.z));
       if (!to) return false;
       if (st.sleeping || st.hidePeek) wake();
-      return startAct('dohyo', { to, ph: Math.hypot(st.x - to.x, st.z - to.z) > 0.35 ? 'go' : 'do' });
+      // 長い尾が奥の壁に当たらないよう、土俵の対角を向く。
+      const started = startAct('dohyo', { to, face: .82, form: st.dohyoForm, cameraMotion: !reducedMotion(), ph: Math.hypot(st.x - to.x, st.z - to.z) > .60 ? 'go' : 'do' });
+      if (started) { setClose(false); st.target = null; st.tiltT = 0; st.lick = 0; }
+      return started;
     }
     // 通常の休憩は実時間。個体の傾向を残しつつ、次々に歩き直さない。
     function calmRest() { return (st.night ? rand(8, 16) : rand(15, 30)) * st.profile.rest; }
@@ -4962,11 +5124,31 @@
     function actGo(A, dt, nf) {
       const step = moveToward(A.to.x, A.to.z, 0.5 * nf * st.profile.walk, dt, st, 1.1);
       A.goT = (A.goT || 0) + dt;
-      if (Math.hypot(A.to.x - st.x, A.to.z - st.z) < 0.18 || A.goT > 24) {
+      if (Math.hypot(A.to.x - st.x, A.to.z - st.z) < .18 || A.type === 'dohyo' && canStandForDohyo(st.x, st.z) || A.goT > 24) {
         if (A.path && A.path.length) { A.to = A.path.shift(); A.goT = 0; return step; }
         A.ph = 'do'; A.t = 0;
       }
       return step;
+    }
+    function stepDohyo(A, pose, dt, scale) {
+      const D = A.pose = dohyoPosture(A.t);
+      D.form = A.form;
+      if (A.t < .63) st.yaw += angleTo(st.yaw, A.face) * Math.min(1, dt * 7);
+      pose.pitch = .34 * D.bow + .46 * D.rise + .09 * D.impact;
+      pose.drop = .06 + .094 * D.bow + .115 * D.crouch + .104 * D.impact - .069 * D.shiko;
+      pose.tilt = -.18 * D.lean;
+      pose.blink = Math.max(.6 * D.bow, .48 * D.impact);
+      pose.tail = .16 * D.shiko;
+      const previous = A.t - dt;
+      if (previous < DOHYO_BEAT.clap && A.t >= DOHYO_BEAT.clap) handlers.onDohyoBeat?.('dohyoClap');
+      for (const [key, at, leg] of [['firstStomp', DOHYO_BEAT.right, 2], ['secondStomp', DOHYO_BEAT.left, 3]]) {
+        if (previous >= at || A.t < at) continue;
+        const home = MODEL.feet?.[leg] || V(leg === 2 ? -.72 : .72, 0, -.75);
+        const foot = st.gk.root.localToWorld(V(home.x + Math.sign(home.x) * .18, 0, home.z - .07));
+        dohyoStomp(foot, scale);
+        handlers.onDohyoBeat?.('dohyoStomp'); A[key] = true;
+      }
+      if (A.t >= DOHYO_BEAT.end) endAct();
     }
     function stepAct(dt, S, nf) {
       const A = st.act, a = ACT_POSE;
@@ -5024,23 +5206,7 @@
         if (A.pt <= 0) { const m = mouthWorld(); puff(m.x, m.z, S * 0.7); A.pt = 0.45; }
         if (A.t > 2.6) endAct();
       } else if (A.type === 'dohyo') {
-        // 礼、前足を広げる姿勢、左右の四股、結びの礼。
-        const wave = (at, duration) => Math.sin(Math.PI * clamp((A.t - at) / duration, 0, 1));
-        const bow = wave(0.34, 1.08) + wave(5.38, 1.12);
-        A.open = wave(1.45, 1.25);
-        A.left = wave(2.74, 1.12);
-        A.right = wave(4.03, 1.12);
-        a.pitch = 0.29 * bow - 0.22 * A.open - 0.10 * (A.left + A.right);
-        a.drop = 0.061 + 0.07 * bow - 0.07 * A.open - 0.034 * (A.left + A.right);
-        a.tilt = 0.085 * (A.left - A.right); a.blink = 0.50 * bow;
-        if (A.t < 0.5) st.yaw += angleTo(st.yaw, 0.82) * Math.min(1, dt * 5);
-        for (const [beat, at, side] of [['firstStomp', 3.86, -1], ['secondStomp', 5.15, 1]]) {
-          if (A.t >= at && !A[beat]) {
-            const foot = st.gk.root.localToWorld(V(side * 0.67, 0, -0.64));
-            puff(foot.x, foot.z, S * 0.65); A[beat] = true;
-          }
-        }
-        if (A.t > 6.55) endAct();
+        stepDohyo(A, a, dt, S);
       } else if (A.type === 'patrol') {
         endAct();
       } else if (A.type === 'flat') {
@@ -5382,7 +5548,7 @@
       P.tongue = st.lick > 0 ? Math.sin((0.9 - st.lick) / 0.9 * Math.PI) : 0;
       P.breathe = Math.sin(st.t * (st.sleeping ? 1.4 : 2.4));
       P.sway = 1;
-      P.dohyo = st.act?.type === 'dohyo' && st.act.ph === 'do' ? st.act : null;
+      P.dohyo = st.act?.pose || null;
       ground(st, dt, S, !!st.hand, P.drop);
       if (st.y > 0.6) seen('climb');
       if (moving && st.night) seen('night');
@@ -5419,7 +5585,9 @@
     const _t = new T.Vector3(), _c = new T.Vector3();
     function stepCamera(dt) {
       // アップのときは、手前のガラスが視界をさえぎらないように隠す
-      for (const o of frontGlass) o.visible = !(st.close || (st.observe && !edit && !st.pair));
+      const A = st.act?.type === 'dohyo' ? st.act : null;
+      const D = A?.pose;
+      for (const o of frontGlass) o.visible = !(D || st.close || (st.observe && !edit && !st.pair));
       if (st.close && st.gk) {
         st.gk.bones.neck.getWorldPosition(_t);
         const D = (3.4 * 0.95 * st.size + 1.4) * st.zoom;
@@ -5427,6 +5595,15 @@
         _c.set(_t.x + Math.sin(az) * Math.cos(st.elev) * D, _t.y + Math.sin(st.elev) * D, _t.z + Math.cos(az) * Math.cos(st.elev) * D);
         camera.position.lerp(_c, Math.min(1, dt * 3));
         camLook.lerp(_t, Math.min(1, dt * 4));
+      } else if (D && A.cameraMotion && !edit) {
+        const phase = smooth(clamp((A.t - .5) / 4.4, 0, 1));
+        const az = st.yaw + lerp(.42, -.17, phase), elev = .54 + .058 * D.shiko;
+        const radius = st.size * 7.50 * Math.max(1, 1.12 / camera.aspect);
+        _t.set(st.x, .50 + Math.max(0, D.rise) * .52, st.z - .19);
+        _c.set(_t.x + Math.sin(az) * Math.cos(elev) * radius, _t.y + Math.sin(elev) * radius + D.impact * .14,
+          _t.z + Math.cos(az) * Math.cos(elev) * radius);
+        camera.position.lerp(_c, Math.min(1, dt * 3.6));
+        camLook.lerp(_t, Math.min(1, dt * 4.2));
       } else if (st.observe && st.gk && !edit && !st.pair) {
         // 模型のサイズは変えず、全身と尾が見える距離で個体を追う。
         _t.set(0, 0.3, -0.55);
