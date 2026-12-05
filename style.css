@@ -827,6 +827,7 @@ body.sheet-open { overflow: hidden; }
 .secret-dex-entry { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); min-width: 0; }
 .secret-dex-entry h4 { margin: 0 0 5px; font-size: 14px; }
 .secret-dex-entry p, .secret-hint { margin: 0; line-height: 1.55; font-size: 13px; }
+.secret-dex-entry > .act { margin-top: 10px; }
 .secret-hint { margin-block: 8px; }
 .secret-rules { margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 .secret-rules div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px; border-top: 1px solid var(--line); padding-top: 4px; }

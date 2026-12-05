@@ -301,7 +301,7 @@
     prism: { metalness: 0.14, roughness: 0.39, clearcoat: 0.54, envMapIntensity: 0.68, emissiveIntensity: 0.56 },
     stardust: { metalness: 0.12, roughness: 0.46, clearcoat: 0.26, envMapIntensity: 0.34, emissiveIntensity: 1.23 },
   };
-  function applySecretSurface(mat, pal, skin) {
+  function applySecretSurface(mat, pal, skin, cageFx) {
     const kind = pal.secret === 'gold' ? 1 : pal.secret === 'prism' ? 2 : 3;
     mat.setValues({ ...SECRET_SURFACE[pal.secret], color: '#FFFFFF', clearcoatRoughness: 0.22, emissiveMap: skin.glow });
     mat.sheen = null;
@@ -312,8 +312,9 @@
       compile.call(this, shader, renderer);
       shader.uniforms.uSecretKind = { value: kind };
       shader.uniforms.uSecretTime = time;
+      shader.uniforms.uSecretCage = { value: cageFx ? 1 : 0 };
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uSecretKind, uSecretTime;')
+        .replace('#include <common>', '#include <common>\nuniform float uSecretKind, uSecretTime, uSecretCage;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           vec3 eyeDir = normalize(vViewPosition);
           float fresnel = 1.0 - max(0.0, dot(eyeDir, normal));
@@ -321,19 +322,78 @@
             // 反射に重なる、うろこの細い光。色柄の UV は固定。
             float glint = pow(max(0.0, dot(reflect(-eyeDir, normal), normalize(vec3(-0.35, 0.85, 0.6)))), 11.0);
             float fine = 0.38 + 0.62 * pow(0.5 + 0.5 * sin(vUv.y * 24.0 + vUv.x * 10.0 + uSecretTime * 0.75), 3.0);
+            if (uSecretCage > 0.5) {
+              float nearLight = 1.0 - smoothstep(0.025, 0.18, abs(fract(vUv.y - uSecretTime * 0.29 + 0.5) - 0.5));
+              totalEmissiveRadiance *= 0.55 + 2.9 * nearLight;
+              totalEmissiveRadiance += vec3(0.95, 0.63, 0.25) * nearLight * (0.10 + 0.32 * glint);
+            }
             totalEmissiveRadiance += diffuseColor.rgb * 0.10 + vec3(1.0, 0.76, 0.36) * glint * fine * 0.22;
           } else if (uSecretKind < 2.5) {
             // 真珠層の反射だけが見る角度で変わる。地の虹色は動かさない。
             vec3 pearl = 0.58 + 0.42 * cos(vec3(0.1, 2.3, 4.2) + vUv.y * 18.0 + fresnel * 4.0);
             totalEmissiveRadiance += diffuseColor.rgb * 0.065 + pearl * pow(fresnel, 3.1) * 0.15;
+            if (uSecretCage > 0.5) {
+              // LEDのような光の帯を頭から尾へ流す。地の色と模様はそのまま。
+              float flow = vUv.y * 1.37 + 0.10 * cos(vUv.x * 6.283) - uSecretTime * 0.36;
+              vec3 rgb = 0.5 + 0.5 * cos(6.283 * flow + vec3(0.0, 4.189, 2.094));
+              float band = 0.5 + 0.5 * cos(6.283 * (flow * 1.9 + 0.14));
+              float brightness = (0.66 + 0.54 * band * band) * (0.86 + 0.24 * fresnel);
+              diffuseColor.rgb *= 0.82 - 0.38 * band;
+              totalEmissiveRadiance += pow(rgb, vec3(2.65)) * brightness;
+            }
           } else {
             float twinkle = 0.81 + 0.19 * sin(uSecretTime * 1.45 + vUv.x * 19.0 + vUv.y * 38.0);
+            if (uSecretCage > 0.5) {
+              // 光の点ごとに周期をずらし、違う星が順々にまたたく。
+              vec2 cell = floor(vUv * vec2(13.0, 24.0));
+              float phase = fract(dot(cell, vec2(0.61803, 0.41421)) + cell.x * cell.y * 0.073);
+              float star = 0.5 + 0.5 * cos(uSecretTime * (1.12 + phase * 1.18) + phase * 6.283);
+              twinkle = 0.21 + 3.35 * star * star * star;
+            }
             totalEmissiveRadiance *= twinkle;
             totalEmissiveRadiance += diffuseColor.rgb * 0.29;
           }`);
     };
     mat.customProgramCacheKey = () => key + '|secret-skin';
     return time;
+  }
+  function goldCageGlints(clock) {
+    const points = [[-.35, 1.80], [.41, 1.35], [.22, .93], [-.52, .43], [.47, -.12], [-.29, -.72], [.32, -1.38], [-.25, -2.08]];
+    const positions = points.flatMap(([side, z]) => {
+      const p = profileAt(z);
+      return [side * p.w, p.y + p.ht + 0.10, z];
+    });
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('aPhase', new T.Float32BufferAttribute(points.map((_, i) => i * 2.39996), 1));
+    const mat = new T.ShaderMaterial({
+      transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+      uniforms: { uClock: clock, uPixelRatio: { value: Math.min(root.devicePixelRatio || 1, 1.7) } },
+      vertexShader: `
+        attribute float aPhase;
+        uniform float uClock, uPixelRatio;
+        varying float vSpark;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float wave = 0.5 + 0.5 * cos(uClock * (2.22 + 0.048 * aPhase) + aPhase);
+          vSpark = pow(wave, 6.0);
+          gl_PointSize = uPixelRatio * (8.0 + 15.0 * vSpark) * clamp(11.0 / -mv.z, 0.66, 1.5);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        varying float vSpark;
+        void main() {
+          vec2 p = abs(gl_PointCoord - 0.5);
+          float diamond = 1.0 - smoothstep(0.70, 1.0, sqrt(p.x * 2.45) + sqrt(p.y * 2.45));
+          float halo = (1.0 - smoothstep(0.03, 0.50, length(p))) * 0.23;
+          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.10), vec3(1.0, 0.98, 0.72), diamond),
+            (halo + diamond * 0.77) * vSpark);
+          #include <encodings_fragment>
+        }`,
+    });
+    const glints = new T.Points(geo, mat);
+    glints.renderOrder = 3;
+    return glints;
   }
   const DEFAULT_POLY = { spots: 60, blotch: 45, head: 60, carrot: 5, lav: 20, aberrant: 18, mel: 6 };
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
@@ -892,8 +952,8 @@
   }
 
   /* look: { genes, tang, poly, seed, stage, gravid, shed }  quality: 'high' | 'photo' */
-  function buildGecko(look, quality) {
-    if (MODEL.geo) return buildGeckoGLB(look, quality);
+  function buildGecko(look, quality, inCage = false) {
+    if (MODEL.geo) return buildGeckoGLB(look, quality, inCage);
     const pal = A.colors(look.genes, look.tang, look.stage, look.poly, look.secretMorph);
     const hi = quality !== 'photo';
     const W = hi ? 1024 : 768, H = hi ? 1536 : 1152;
@@ -909,7 +969,8 @@
       emissive: new T.Color('#ffffff'), emissiveMap: colorTex, emissiveIntensity: 0.07,
       sheen: new T.Color('#3a2a18'),
     });
-    const sparkleClock = special ? applySecretSurface(skinMat, pal, special) : null;
+    const stillSparkle = special && reducedMotion(), cageFx = inCage && !stillSparkle;
+    const sparkleClock = special ? applySecretSurface(skinMat, pal, special, cageFx) : null;
     const limbCol = pal.galaxy && look.stage !== 'baby' ? '#E6B9C3' : A.mix(pal.base, '#FFF9EF', 0.06);
     const limbTex = special ? null : canvasTexture(limbCanvas(pal, look, limbCol), { srgb: true, repeat: 2 });
     if (limbTex) owned.push(limbTex);
@@ -1011,7 +1072,8 @@
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = true; });
     // 頭の小物の影が顔に落ちると黒いくまに見えるので、影は落とさない
     bones.head.traverse(o => { if (o.isMesh) o.castShadow = false; });
-    const gk = { root: rootG, mesh, bones, eyeMat, eyeTex, lids, tongue, tongueBase, mouth, legs, midY: bones.mid.position.y, owned, dilated: false, sparkleClock, stillSparkle: special && reducedMotion() };
+    if (cageFx && pal.secret === 'gold') rootG.add(goldCageGlints(sparkleClock));
+    const gk = { root: rootG, mesh, bones, eyeMat, eyeTex, lids, tongue, tongueBase, mouth, legs, midY: bones.mid.position.y, owned, dilated: false, sparkleClock, stillSparkle };
     pose(gk, restPose());
     return gk;
   }
@@ -1756,7 +1818,7 @@
     while (cache.size > limit) { const [k, old] = cache.entries().next().value; cache.delete(k); old.dispose(); }
     return t;
   }
-  function buildGeckoGLB(look, quality) {
+  function buildGeckoGLB(look, quality, inCage) {
     const pal = A.colors(look.genes, look.tang, look.stage, look.poly, look.secretMorph);
     const hi = quality !== 'photo';
     const W = hi ? 1024 : 768, H = hi ? 1536 : 1152;
@@ -1791,7 +1853,8 @@
     }), U);
     skinMat.color.setScalar(0.78);
     if (melK > 0) skinMat.sheen = new T.Color('#3a2a18').multiplyScalar(1 - melK);
-    const sparkleClock = special ? applySecretSurface(skinMat, pal, special) : null;
+    const stillSparkle = special && reducedMotion(), cageFx = inCage && !stillSparkle;
+    const sparkleClock = special ? applySecretSurface(skinMat, pal, special, cageFx) : null;
     const mesh = new T.Mesh(MODEL.geo, skinMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -1842,9 +1905,10 @@
     mouthIn.scale.setScalar(0.001);
     rootG.add(mouthIn);
     rootG.traverse(o => { if (o.isMesh && o !== mesh) o.castShadow = false; });
+    if (cageFx && pal.secret === 'gold') rootG.add(goldCageGlints(sparkleClock));
     const gk = {
       glb: true, root: rootG, mesh, clawMesh, U, eyes, lids, eyeMat, corneaMat, eyeTex, bones, mouth, legs: [],
-      owned: [], dilated: false, tongue, mouthIn, sparkleClock, stillSparkle: special && reducedMotion(),
+      owned: [], dilated: false, tongue, mouthIn, sparkleClock, stillSparkle,
     };
     pose(gk, restPose());
     return gk;
@@ -3629,7 +3693,7 @@
       st.size = look.size;
       if (key !== st.key || look.id !== st.id) {
         if (st.gk) { scene.remove(st.gk.root); disposeGecko(st.gk); }
-        st.gk = buildGecko(look, 'high');
+        st.gk = buildGecko(look, 'high', true);
         setPupil(st.gk, st.night);
         scene.add(st.gk.root);
         st.key = key;
@@ -4489,7 +4553,7 @@
       scene.add(hand);
       // 手の中心は、手首側に少しずらしておく（指先から前へおりられるように）
       placeHand(hand, drop.x - Math.sin(hyaw) * len * 0.15, drop.z - Math.cos(hyaw) * len * 0.15, hyaw, 6);
-      const gk = buildGecko(look, 'high');
+      const gk = buildGecko(look, 'high', true);
       setPupil(gk, st.night);
       gk.root.scale.setScalar(SM);
       scene.add(gk.root);

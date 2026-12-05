@@ -1040,6 +1040,12 @@
   }
 
   const PAIR_PAGE = 6, SHTCTB = 'SHTCTB', PAIR_MIN_CHANCE = 0.001;
+  const secretGoalName = m => S.secretDex[m.id] ? m.name : `未登録${m.slot}`;
+  function breedingTarget(id) {
+    const entry = G.targetEntry(id);
+    if (!entry?.slot) return entry;
+    if (G.dexComplete(S.dex)) return { ...entry, name: secretGoalName(entry), hint: entry.condition };
+  }
   // 検索結果は今の飼育個体に対してだけ使い回す。成長やおやすみは表示時に確認する。
   let pairPlan = { mode: 'parents', mom: '', dad: '', target: 'スーパーマックスノー', limit: PAIR_PAGE, fromTarget: false };
   let pairRosterKey = '';
@@ -1055,6 +1061,7 @@
     return Math.max(0, rule.min - value, value - rule.max + 1);
   }
   function pairProgress(model, mom, dad, isShtctb) {
+    if (model.parentRule && !model.parentRule(mom, dad)) return null;
     let blocked = 0, geneGap = 0, advances = false;
     for (const rule of model.geneRules) {
       const step = rule.cross(mom.genes, dad.genes);
@@ -1172,6 +1179,7 @@
   function noPairAdvice(entry, moms, dads) {
     if (!moms.length || !dads.length) return 'オスとメスをそろえると、おすすめが見られます。';
     if (entry.id === SHTCTB) return 'いまいるオスとメスはどちらもブリザードなので、SHTCTBには模様のあるお相手を探しましょう。';
+    if (entry.parentHint) return entry.parentHint;
     const roster = moms.concat(dads), rules = G.targetModel(entry.id).geneRules;
     const missing = rules.filter(rule => rule.min > 0 && roster.every(g => !g.genes?.[rule.key]));
     const avoid = rules.filter(rule => rule.max < 2 && roster.every(g => g.genes?.[rule.key] === 2));
@@ -1248,27 +1256,34 @@
     const tabs = `<div class="seg pair-tabs" role="tablist" aria-label="ペアの探し方">${[['parents', '親からえらぶ'], ['target', '生まれる子から探す']].map(([mode, label]) => `<button role="tab" aria-selected="${pairPlan.mode === mode}" class="${pairPlan.mode === mode ? 'on' : ''}" data-action="pairPlanMode" data-mode="${mode}">${label}</button>`).join('')}</div>`;
     const saveGoalButton = '<button class="act primary wide" data-action="goalSave">この目標を保存する</button>';
     const help = `<details class="pair-help"><summary>ペアリングの進め方</summary><ol class="small"><li>アダルトのオスとメスをえらびます。ごはんと、おやすみの状態も確認しよう。</li><li>生まれる子の予想を見て、組み合わせを決めます。</li><li>ペアリングのあと、メスが卵を産むのを待ちます。卵にしるしをつけて、インキュベーターへ移そう。</li></ol><p class="small">空きケースは${Math.max(0, S.cases - S.geckos.length)}こ。ふ化した子は1匹ずつ別のケースで育てます。</p></details>`;
+    const entry = breedingTarget(pairPlan.target) || G.DEX[0];
     let body = '', pendingSearch = null;
     if (pairPlan.mode === 'parents') {
       const options = (list, id) => `<option value="">えらんでください</option>${list.map(g => `<option value="${esc(g.id)}" ${g.id === id ? 'selected' : ''}>${esc(pairOptionLabel(g.name + ' ・ ' + nameOf(g) + (pairBlock(g, now) ? '（いまは組めません）' : '')))}</option>`).join('')}`;
       const mom = moms.find(g => g.id === pairPlan.mom), dad = dads.find(g => g.id === pairPlan.dad);
       let targetForecast = '';
       if (mom && dad && pairPlan.fromTarget) {
-        const model = G.targetModel(pairPlan.target), estimate = pairEstimate(model.chance(mom, dad), model.approximate);
-        targetForecast = `${estimate ? `<div class="pair-chance"><span>${esc(pairPlan.target)}の予想</span><b>${estimate}</b></div>` : ''}
-          ${pairPlan.target === SHTCTB ? pairTraitsHTML(pairTraitRows(model, mom, dad), '子の目安', SHTCTB) : ''}`;
+        const model = G.targetModel(entry.id), estimate = pairEstimate(model.chance(mom, dad), model.approximate);
+        const parentHint = model.parentRule && !model.parentRule(mom, dad) ? entry.parentHint : '';
+        targetForecast = `${estimate ? `<div class="pair-chance"><span>${esc(entry.name)}の予想</span><b>${estimate}</b></div>` : ''}
+          ${parentHint ? `<p class="notice small">${esc(parentHint)}</p>` : ''}
+          ${entry.id === SHTCTB || (entry.slot && model.traits.length) ? pairTraitsHTML(pairTraitRows(model, mom, dad), '子の目安', entry.name) : ''}`;
       }
-      body = `<p class="small">① 親をえらぶ → ② 予想を見る → ③ ペアリング</p>${pairPlan.fromTarget ? `<p class="small">目標：${esc(pairPlan.target)}</p>${saveGoalButton}` : ''}<div class="pair-fields"><label for="pairPlanMom">♀ おかあさん<select id="pairPlanMom">${options(moms, pairPlan.mom)}</select></label><label for="pairPlanDad">♂ おとうさん<select id="pairPlanDad">${options(dads, pairPlan.dad)}</select></label></div>
+      body = `<p class="small">① 親をえらぶ → ② 予想を見る → ③ ペアリング</p>${pairPlan.fromTarget ? `<p class="small">目標：${esc(entry.name)}</p>${saveGoalButton}` : ''}<div class="pair-fields"><label for="pairPlanMom">♀ おかあさん<select id="pairPlanMom">${options(moms, pairPlan.mom)}</select></label><label for="pairPlanDad">♂ おとうさん<select id="pairPlanDad">${options(dads, pairPlan.dad)}</select></label></div>
         ${mom && dad ? `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}${targetForecast}${pairForecastHTML(mom, dad)}${pairStartHTML(mom, dad, now)}</div>` : '<p class="notice">オスとメスを1匹ずつえらぶと、子の予想が見られます。</p>'}`;
     } else {
-      const entry = G.DEX.find(d => d.id === pairPlan.target) || G.DEX[0];
       const compareNames = (a, b) => a.name.localeCompare(b.name, 'ja');
       moms.sort(compareNames); dads.sort(compareNames);
       const search = pairSearch(entry, moms, dads);
       const results = () => pairSearchHTML(entry, search, moms, dads);
       if (search.advance) pendingSearch = { advance: search.advance, results };
-      body = `<label class="pair-target" for="pairPlanTarget">生まれてほしいモルフ<select id="pairPlanTarget">${G.DEX.map(d => `<option value="${esc(d.id)}" ${d.id === entry.id ? 'selected' : ''}>${esc(pairOptionLabel(d.name))}</option>`).join('')}</select></label>
-        <p class="small">${esc(entry.hint)}</p>${saveGoalButton}
+      const targets = G.dexComplete(S.dex) ? G.DEX.concat(G.SECRET_MORPHS) : G.DEX;
+      const targetOptions = targets.map(d => {
+        const name = d.slot ? secretGoalName(d) : d.name;
+        return `<option value="${esc(d.id)}" ${d.id === entry.id ? 'selected' : ''}>${esc(pairOptionLabel(name))}</option>`;
+      }).join('');
+      body = `<label class="pair-target" for="pairPlanTarget">生まれてほしいモルフ<select id="pairPlanTarget">${targetOptions}</select></label>
+        ${entry.slot ? `<div class="pair-help small">${secretConditions(entry)}</div>` : `<p class="small">${esc(entry.hint)}</p>`}${saveGoalButton}
         <div class="pair-results" id="pairResults">${pendingSearch ? '<p class="muted small" role="status">組み合わせを探しています…</p>' : results()}</div>
         <p class="muted small">飼っている子から、いま組めるペアを優先して探します。「目安」は卵1こごとの予想です。別のモルフの特徴も一緒に出ることがあります。</p>`;
     }
@@ -1288,6 +1303,7 @@
   document.addEventListener('change', ev => {
     const field = { pairPlanMom: 'mom', pairPlanDad: 'dad', pairPlanTarget: 'target' }[ev.target.id];
     if (!field) return;
+    if (field === 'target' && !breedingTarget(ev.target.value)) return;
     const id = ev.target.id;
     pairPlan[field] = ev.target.value; pairPlan.limit = PAIR_PAGE;
     renderPairPlanner();
@@ -1361,7 +1377,7 @@
     g.parents = e.pmom ? { mom: e.pmom, dad: e.pdad } : { mom: { name: e.mom, sex: 'F' }, dad: { name: e.dad, sex: 'M' } };
     S.geckos.push(g);
     S.stats.hatched++;
-    recordGoalBirth(g);
+    const reachedSecretGoal = recordGoalBirth(g);
     S.coins += 5;
     const fresh = register(g);
     memo(g, `${e.mom} × ${e.dad} の子として、${e.temp}℃の卵から生まれた`, true);
@@ -1371,6 +1387,7 @@
     const hets = G.hets(g.genes);
     const reveal = () => {
       sfx(secret ? 'secretHatch' : 'hatch');
+      if (reachedSecretGoal) toast(`繁殖の目標「${morph}」を達成！`);
       openSheet(`<div class="reveal${secret ? ' secret-reveal' : ''}">
         <div class="reveal-art"${secretArtAttr(g.secretMorph)}>${portrait(g, 'baby', morph)}</div>
         ${fresh.length ? `<span class="pill new">${secret ? '図鑑に新しく登録' : `図鑑に新しく登録：${fresh.map(esc).join('・')}`}</span>` : ''}
@@ -2586,11 +2603,12 @@
   }
   const secretLook = m => ({ genes: {}, tang: 0, seed: 1, stage: 'adult', secretMorph: m.id });
   function secretDexSection() {
-    const entries = G.SECRET_MORPHS.map((m, i) => S.secretDex[m.id]
+    const entries = G.SECRET_MORPHS.map(m => S.secretDex[m.id]
       ? `<button type="button" class="secret-dex-entry secret-dex-found" data-found="true" data-action="secretDexDetail" data-id="${m.id}">
         <span class="secret-dex-portrait"${secretArtAttr(m.id)}>${portrait(secretLook(m), 'adult', '')}</span>
         <b>${esc(m.name)}</b><span aria-hidden="true">›</span></button>`
-      : `<article class="secret-dex-entry" data-found="false"><h4>未登録${'①②③'[i]}</h4>${secretConditions(m)}</article>`);
+      : `<article class="secret-dex-entry" data-found="false"><h4>${secretGoalName(m)}</h4>${secretConditions(m)}
+        <button class="act ghost sm wide" data-action="dexGoal" data-target="${m.id}">繁殖の目標にする</button></article>`);
     return `<section id="secretDex" class="secret-dex" aria-labelledby="secretDexTitle"><h3 class="h3" id="secretDexTitle">特別なモルフ</h3>${entries.join('')}</section>`;
   }
   ACTIONS.secretDexDetail = t => {
@@ -2602,6 +2620,7 @@
       <div class="viewer3d" id="dexViewer"${secretArtAttr(m.id)}>${L3.supported ? '' : portrait(look, 'adult', m.name)}</div>
       ${L3.supported ? viewAngles : ''}<p class="secret-hint">${esc(m.hint)}</p>
       <div class="card guide"><h4 class="h3">ふ化の条件</h4>${secretConditions(m)}</div>
+      <button class="act primary wide" data-action="dexGoal" data-target="${m.id}">繁殖の目標にする</button>
       <button class="act wide" data-action="closeSheet">図鑑に戻る</button></div>`);
     if (L3.supported) viewer = L3.createViewer($('#dexViewer'), look);
   };
@@ -2917,7 +2936,7 @@
 
   // ---- 繁殖の目標。親が旅立っても目標は残す。
   function saveBreedingGoal(target, mom = '', dad = '') {
-    if (!G.DEX.some(d => d.id === target)) return;
+    if (!breedingTarget(target)) return;
     const existing = S.breedingGoals.find(g => g.target === target);
     if (!existing && S.breedingGoals.length >= 5) { toast('目標は5つまで。達成した目標を整理しよう'); return; }
     if (existing) { existing.mom = mom || existing.mom; existing.dad = dad || existing.dad; }
@@ -2928,21 +2947,25 @@
     const goals = S.breedingGoals.filter(goal => !goal.achievedAt && g.born >= goal.createdAt);
     if (!goals.length) return;
     const matches = G.dexMatches(g.genes, g.tang, g.poly);
-    for (const goal of goals) if (matches.includes(goal.target)) {
+    let reachedSecretGoal = false;
+    for (const goal of goals) if (matches.includes(goal.target) || goal.target === g.secretMorph) {
       goal.achievedAt = Date.now(); goal.child = g.name; goal.childId = g.id;
-      toast(`繁殖の目標「${goal.target}」を達成！`);
+      if (goal.target === g.secretMorph) reachedSecretGoal = true;
+      else toast(`繁殖の目標「${goal.target}」を達成！`);
     }
+    return reachedSecretGoal;
   }
   function breedingGoalsMenu() {
-    const goals = S.breedingGoals, now = Date.now(), byId = new Map(S.geckos.map(g => [g.id, g]));
+    const goals = S.breedingGoals.map(goal => ({ goal, entry: breedingTarget(goal.target) })).filter(x => x.entry);
+    const now = Date.now(), byId = new Map(S.geckos.map(g => [g.id, g]));
     openSheet(`<h3 class="sheet-title">繁殖の目標 <small>${goals.length} / 5</small></h3><p class="small">「生まれる子から探す」や図鑑から保存できます。保存したあとに生まれた子で達成します。</p>
-      ${goals.map(goal => {
-        const entry = G.DEX.find(d => d.id === goal.target), mom = byId.get(goal.mom), dad = byId.get(goal.dad);
+      ${goals.map(({ goal, entry }) => {
+        const mom = byId.get(goal.mom), dad = byId.get(goal.dad);
         const both = mom && dad, chance = both ? G.targetChance(mom, dad, goal.target) : null;
         const problems = both ? pairProblems(mom, dad, now) : [];
         const estimate = chance ? pairEstimate(chance.p, chance.approximate) : '';
         const advice = goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
-        return `<div class="card goal-card"><b>${esc(goal.target)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が生まれて達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}<p class="small">${esc(entry.hint)}</p>
+        return `<div class="card goal-card"><b>${esc(entry.name)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が生まれて達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}${entry.slot ? `<div class="small">${secretConditions(entry)}</div>` : `<p class="small">${esc(entry.hint)}</p>`}
           ${both ? `<p class="small">${esc(mom.name)} × ${esc(dad.name)}<br>${estimate ? `${estimate}${problems.length ? '<br>' : ' ・ '}` : ''}${problems.length ? problems.join('<br>') : 'いま組めます'}</p>` : `<p class="small">${goal.mom || goal.dad ? '保存した親がそろっていません。' : '親はまだ決めていません。'}候補を探してみよう。</p>`}
           <div class="actions">${both || !advice ? `<button class="act primary" data-action="goalOpen" data-target="${esc(goal.target)}">${both ? '親と予想を見る' : '候補を探す'}</button>` : ''}${advice}<button class="act ghost" data-action="goalRemove" data-target="${esc(goal.target)}">目標を外す</button></div></div>`;
       }).join('') || '<p class="notice">会いたいモルフを、最初の目標にしよう。</p>'}<button class="act wide" data-action="pairPlanner" data-mode="target">生まれる子から探す</button><button class="act wide" data-action="closeSheet">とじる</button>`);
@@ -3003,7 +3026,7 @@
     breedingGoals: breedingGoalsMenu,
     goalOpen(t) {
       const goal = S.breedingGoals.find(g => g.target === t.dataset.target);
-      if (!goal) return;
+      if (!goal || !breedingTarget(goal.target)) return;
       const parents = S.geckos.some(g => g.id === goal.mom) && S.geckos.some(g => g.id === goal.dad);
       pairPlan = { mode: parents && t.dataset.mode !== 'target' ? 'parents' : 'target', target: goal.target, mom: goal.mom, dad: goal.dad, limit: PAIR_PAGE, fromTarget: true };
       renderPairPlanner();
@@ -3137,7 +3160,7 @@
     { id: 'd5', label: '図鑑を5種類うめる', reward: 60, test: () => dexCount() >= 5 },
     { id: 'd10', label: '図鑑を10種類うめる', reward: 180, test: () => dexCount() >= 10 },
     { id: 'd16', label: '図鑑を16種類うめる', reward: 400, test: () => dexCount() >= 16 },
-    { id: 'dall', label: '図鑑をすべてうめる', reward: 1500, test: () => dexCount() >= G.DEX.length },
+    { id: 'dall', label: `図鑑を${G.DEX.length}種類うめる`, reward: 1500, test: () => G.dexComplete(S.dex) },
     { id: 'o1', label: 'はじめての依頼達成', reward: 40, test: () => (S.stats.orders || 0) >= 1 },
     { id: 'o10', label: '依頼を10回達成', reward: 250, test: () => (S.stats.orders || 0) >= 10 },
     { id: 'tame', label: 'なれ度100の子を育てる', reward: 60, test: () => S.geckos.some(g => g.tame >= 100) },
@@ -3159,7 +3182,7 @@
     const rec = S.showRec || {};
     const awards = SHOW_LEVELS.map(lv => ({ label: `${lv.mark}の1位トロフィー`, img: SHOW_TROPHY_IMAGES[lv.id], ok: !!rec[lv.id], note: `${lv.name}で優勝` }));
     awards.push({ label: 'チャンピオンの1位トロフィー', img: 'assets/expo/trophy1.webp', ok: !!rec.champ, note: 'チャンピオン大会で優勝' });
-    const medals = [['dall', '図鑑コンプリート', '全モルフを図鑑に登録', 'assets/expo/achievement-dex.webp'], ['gen5', '第5世代の繁殖', '第5世代の子が生まれる', 'assets/expo/achievement-generation.webp'], ['streak7', '7日連続のお世話', '今日のおせわを7日連続で達成', 'assets/expo/achievement-care.webp']];
+    const medals = [['dall', '図鑑コンプリート', `図鑑に${G.DEX.length}種類を登録`, 'assets/expo/achievement-dex.webp'], ['gen5', '第5世代の繁殖', '第5世代の子が生まれる', 'assets/expo/achievement-generation.webp'], ['streak7', '7日連続のお世話', '今日のおせわを7日連続で達成', 'assets/expo/achievement-care.webp']];
     for (const [id, label, note, img] of medals) awards.push({ label, note, img, ok: !!(S.achievementMedals || {})[id] || !!(S.ach || {})[id] || ACH.find(a => a.id === id).test() });
     const count = awards.filter(a => a.ok).length + (S.license ? 1 : 0);
     return `<h3 class="h3">アチーブメント <small class="muted">${count} / ${awards.length + 1}</small></h3><p class="muted small">がんばった記念品のコレクション。達成すると色がつきます。</p><div class="achievement-grid">

@@ -36,6 +36,13 @@ assert.equal(matched(star, galaxy, galaxy), undefined);
 assert.equal(matched({ ...star, poly: { ...star.poly, spots: 89 } }, night, galaxy), undefined);
 assert.equal(matched({ ...star, poly: { ...star.poly, mel: 94 } }, night, galaxy), undefined);
 assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galaxy), undefined);
+assert.ok(G.targetChance(gold, gold, 'gold').p >= 0.001);
+assert.equal(G.targetChance({ ...gold, tang: 69 }, gold, 'gold').p, 0);
+assert.deepEqual(G.targetChance(prism, prism, 'prism'), { p: 1, approximate: false });
+assert.equal(G.targetChance(night, galaxy, 'stardust').p, 0); // ブラックナイト側にもスノーとエクリプスが要る。
+const nightWithGenes = look({ snow: 1, ecl: 2 }, 20, { mel: 96, spots: 96 });
+assert.ok(G.targetChance(nightWithGenes, star, 'stardust').p >= 0.001);
+assert.equal(G.targetChance(nightWithGenes, star, 'stardust').p, G.targetChance(star, nightWithGenes, 'stardust').p);
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' });
@@ -62,6 +69,7 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
       T.migrate(s);
       if (Object.keys(s.secretDex).length) throw Error('旧セーブで未発見のモルフが登録された');
       s.breedingGoals.push({ target: 'SHTCTB', mom: '', dad: '', createdAt: now - 1000, achievedAt: 0, child: '', childId: '' });
+      s.geckos.forEach((g, i) => Object.assign(g, structuredClone(gold), { sex: i === 0 ? 'F' : 'M', growth: 180, hunger: 90, gravid: null, restUntil: 0 }));
       const parent = (g, sex) => ({ ...g, name: sex === 'F' ? 'おかあさん' : 'おとうさん', sex, gen: 8, seed: sex === 'F' ? 111 : 222 });
       const egg = (id, g, mom, dad) => ({ ...g, id, sex: 'F', gen: 9, temp: s.incTemp, laidAt: now - 10000, hatchAt: now - 1,
         mom: 'おかあさん', dad: 'おとうさん', pmom: mom && parent(mom, 'F'), pdad: dad && parent(dad, 'M') });
@@ -69,6 +77,9 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
     }, { gold, sht, prism, star, night, galaxy });
     const tab = name => p.locator('[data-view="' + name + '"]').click();
     const close = () => p.evaluate(() => _secretTest.closeSheet());
+    const planner = async () => { await tab('eggs'); await p.locator('[data-action=pairPlanner][data-mode=target]').click(); };
+    const activeGoals = () => p.locator('.pair-plan [data-action=breedingGoals]').click();
+    const select = p.locator('#pairPlanTarget');
     const hatch = async id => {
       await tab('eggs');
       await p.locator('[data-action=hatch][data-id="' + id + '"]').click();
@@ -78,6 +89,8 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
     };
     await tab('dex');
     assert.equal(await p.locator('#secretDex').count(), 0);
+    await planner();
+    assert.equal(await select.locator('option').count(), G.DEX.length); await close();
     assert.doesNotMatch(await hatch('last-ordinary'), /レインボープリズム/);
     await close(); await tab('dex');
     assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=false]').count(), 3);
@@ -89,6 +102,28 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
     await p.locator('#secretDex').screenshot({ path: path.join(out, '図鑑の未登録条件.png') });
     await p.locator('#dexFoundFilter').click(); assert.equal(await p.locator('#secretDex').isVisible(), false);
     await p.locator('#dexFoundFilter').click();
+    for (const m of G.SECRET_MORPHS) await p.locator(`#secretDex [data-action=dexGoal][data-target=${m.id}]`).click();
+    await planner();
+    assert.equal(await select.locator('option').count(), G.DEX.length + 3);
+    assert.equal(await select.locator('option[value=gold]').textContent(), '未登録①');
+    await select.selectOption('gold');
+    assert.ok(await p.locator('.pair-candidates .pair-chance').count());
+    assert.match(await p.locator('.pair-candidates .pair-chance').first().innerText(), /未登録①の予想/);
+    await p.locator('#sheetBody').screenshot({ path: path.join(out, '隠しモルフのペア候補.png') });
+    await p.locator('.pair-candidates [data-action=pairPlanChoose]').first().click();
+    assert.match(await p.locator('.pair-plan').innerText(), /目標：未登録①/);
+    await p.locator('[data-action=goalSave]').click();
+    await activeGoals();
+    const goldGoal = p.locator('.goal-card').filter({ hasText: '未登録①' });
+    assert.match(await goldGoal.innerText(), /目安/);
+    assert.doesNotMatch(await p.locator('#sheetBody').innerText(), /ルミナゴールド|レインボープリズム|スターダスト/);
+    await close(); await p.reload(); await p.waitForFunction(() => window.__leopaState);
+    const saved = await p.evaluate(() => __leopaState().breedingGoals.filter(g => ['gold', 'prism', 'stardust'].includes(g.target)));
+    assert.equal(saved.length, 3);
+    assert.ok(saved.find(g => g.target === 'gold').mom && saved.find(g => g.target === 'gold').dad);
+    await tab('dex'); await p.locator('[data-action=dexTab][data-tab=rec]').click();
+    assert.ok(await p.locator('[data-action=claimAch][data-id=dall]').isEnabled());
+    assert.match(await p.locator('.achievement-card').filter({ hasText: '図鑑コンプリート' }).innerText(), /獲得済み/);
     assert.equal(await hatch('prism'), 'レインボープリズム');
     assert.match(await p.locator('.secret-reveal').innerText(), /図鑑に新しく登録/);
     await close();
@@ -96,7 +131,13 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
     assert.equal(await hatch('gold-repeat'), 'ルミナゴールド');
     assert.equal(await p.locator('.secret-reveal .pill.new').count(), 0); await close();
     assert.equal(await hatch('stardust'), 'スターダスト'); await close(); await tab('dex');
+    await p.locator('[data-action=dexTab][data-tab=dex]').click();
     assert.equal(await p.locator('#secretDex .secret-dex-entry[data-found=true]').count(), 3);
+    await planner(); await activeGoals();
+    for (const m of G.SECRET_MORPHS) {
+      assert.match(await p.locator('.goal-card').filter({ hasText: m.name }).innerText(), /が生まれて達成/);
+    }
+    await close(); await tab('dex');
     await p.locator('[data-action=secretDexDetail][data-id=stardust]').click();
     assert.equal(await p.locator('#dexViewer').getAttribute('data-secret-art'), 'stardust');
     assert.match(await p.locator('.dex-detail').innerText(), /天の川/); await close();
@@ -126,7 +167,7 @@ assert.equal(matched({ ...star, genes: { ...star.genes, alb: 2 } }, night, galax
     assert.equal(await p.locator('#secretDex [data-found=true]').count(), 3);
     assert.equal(await p.evaluate(() => __leopaState().geckos.some(g => g.secretMorph)), false);
     assert.deepEqual(errors, []);
-    console.log('3種の境界・旧セーブ・解放直前の孵化・解放前の卵・2匹目・親・固定の姿・里親後の図鑑 OK');
+    console.log('3種の境界・旧セーブ・孵化・2匹目・親・固定の姿・図鑑・繁殖目標の候補予想と保存と達成・通常図鑑30種のアチーブメント OK');
     console.log('[]');
   } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

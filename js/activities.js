@@ -13,7 +13,7 @@
     s.favorites = [...new Set(Array.isArray(s.favorites) ? s.favorites.filter(id => ids.has(id)) : [])];
     const targets = new Set();
     s.breedingGoals = (Array.isArray(s.breedingGoals) ? s.breedingGoals : []).filter(g => {
-      if (!g || targets.has(g.target) || !root.LeopaGenetics.DEX.some(d => d.id === g.target)) return false;
+      if (!g || targets.has(g.target) || !root.LeopaGenetics.targetEntry(g.target)) return false;
       targets.add(g.target); return true;
     }).slice(0, 5).map(g => ({ target: g.target, mom: typeof g.mom === 'string' ? g.mom : '', dad: typeof g.dad === 'string' ? g.dad : '',
       createdAt: Number.isFinite(g.createdAt) ? g.createdAt : 0, achievedAt: Number.isFinite(g.achievedAt) ? g.achievedAt : 0,

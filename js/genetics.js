@@ -282,23 +282,29 @@
   const goldTraits = [trait('tang', 90), trait('spots', -Infinity, 4), trait('head', -Infinity, 6), trait('carrot', 80)];
   const prismGenes = ['alb', 'ecl', 'bliz', 'snow', 'giant'];
   const starTraits = [trait('mel', 95), trait('spots', 90)];
-  const meetsTraits = (g, traits) => traits.every(rule => inRange(traitValue(g, rule.key), rule));
+  const meetsTraits = (g, traits = []) => traits.every(rule => inRange(traitValue(g, rule.key), rule));
   const SECRET_MORPHS = [
-    { id: 'gold', name: 'ルミナゴールド',
+    { id: 'gold', slot: '①', name: 'ルミナゴールド',
       condition: 'SHTCTB同士から、次の条件をすべて満たすSHTCTBをふ化させる。', traits: goldTraits,
       hint: '指先からしっぽまで金色。向きを変えると、うろこに映る光が流れます。',
-      test: (g, mom, dad) => shtctb(mom) && shtctb(dad) && shtctb(g) && meetsTraits(g, goldTraits) },
-    { id: 'prism', name: 'レインボープリズム',
+      parentHint: 'まずSHTCTBのオスとメスをそろえましょう。',
+      geneTest: hasPattern, parentRule: (mom, dad) => shtctb(mom) && shtctb(dad) },
+    { id: 'prism', slot: '②', name: 'レインボープリズム',
       condition: '次の5種類の遺伝子を、すべて2コピーずつ持つ子をふ化させる。', loci: prismGenes,
       hint: '赤い頭から青紫のしっぽまで、虹色がなめらかにつながります。',
-      test: g => prismGenes.every(key => g.genes[key] === 2) },
-    { id: 'stardust', name: 'スターダスト',
+      geneTest: genes => prismGenes.every(key => genes[key] === 2) },
+    { id: 'stardust', slot: '③', name: 'スターダスト',
       condition: 'ブラックナイトとギャラクシーのペアから、次の条件をすべて満たすギャラクシーをふ化させる。', traits: starTraits,
       hint: '深い紺色に、青紫の天の川と小さな星の光が浮かびます。',
-      test: (g, mom, dad) => galaxy(g) && meetsTraits(g, starTraits) && ((night(mom) && galaxy(dad)) || (night(dad) && galaxy(mom))) },
+      parentHint: 'まずブラックナイトとギャラクシーで、オスとメスのペアをそろえましょう。',
+      geneTest: galaxyGenes, parentRule: (mom, dad) => (night(mom) && galaxy(dad)) || (night(dad) && galaxy(mom)) },
   ];
   const secretMorph = id => id ? SECRET_MORPHS.find(m => m.id === id) : undefined;
-  const secretBirth = (g, mom, dad) => SECRET_MORPHS.find(m => m.test(g, mom, dad));
+  const targetEntry = id => DEX.find(d => d.id === id) || secretMorph(id);
+  const secretOffspring = (m, g) => m.geneTest(g.genes) && meetsTraits(g, m.traits);
+  // 繁殖予想と孵化で、親・子の遺伝子・見た目の条件を共用する。
+  const secretBirth = (g, mom, dad) => SECRET_MORPHS.find(m =>
+    (!m.parentRule || m.parentRule(mom, dad)) && secretOffspring(m, g));
 
   // 図鑑の遺伝子条件を目標ごとに一度調べる。各遺伝子で独立に判定できるときは掛け合わせるだけ。
   const COPY_COUNTS = [0, 1, 2];
@@ -388,7 +394,7 @@
     const samples = 384;
     for (let i = 0; i < samples; i++) {
       const child = breed(mom, dad, rng);
-      if (entry.test(child.genes, child.tang, child.poly)) hits++;
+      if (entry.slot ? secretOffspring(entry, child) : entry.test(child.genes, child.tang, child.poly)) hits++;
     }
     return hits / samples;
   }
@@ -396,14 +402,15 @@
   const targetModels = new Map();
   function targetModel(id) {
     if (targetModels.has(id)) return targetModels.get(id);
-    const entry = DEX.find(d => d.id === id);
+    const entry = targetEntry(id);
     if (!entry) return null;
     const traits = entry.traits || [], traitChances = traits.map(traitOdds);
     const referencePoly = P({});
     const genetic = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
     const model = {
-      approximate: traits.length > 0, traits, geneRules: genetic.rules,
+      approximate: traits.length > 0, traits, geneRules: genetic.rules, parentRule: entry.parentRule,
       chance(mom, dad) {
+        if (entry.parentRule && !entry.parentRule(mom, dad)) return 0;
         let p = genetic.chance(mom.genes, dad.genes);
         if (!p) return 0;
         for (const odds of traitChances) {
@@ -424,7 +431,7 @@
 
   const api = {
     LOCI, POLY, TANG_HIGH, TANG_MID, THRESH: T, DEX,
-    SECRET_MORPHS, secretMorph, secretBirth, dexComplete,
+    SECRET_MORPHS, secretMorph, secretBirth, targetEntry, dexComplete,
     morphName, mendelName, lineTokens, isGalaxy, hets, locusDist, breed, forecast, targetChance, targetModel, traitValue, traitCenter, normGenes, normPoly, randomPoly, dexMatches,
   };
   root.LeopaGenetics = api;
