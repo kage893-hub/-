@@ -1040,7 +1040,7 @@
   }
 
   const PAIR_PAGE = 6, SHTCTB = 'SHTCTB', PAIR_MIN_CHANCE = 0.001;
-  const secretGoalName = m => S.secretDex[m.id] ? m.name : `未登録${m.slot}`;
+  const secretGoalName = m => S.secretDex[m.id] ? m.name : `？？？${m.slot}`;
   function breedingTarget(id) {
     const entry = G.targetEntry(id);
     if (!entry?.slot) return entry;
@@ -1371,7 +1371,7 @@
     }
     S.eggs = S.eggs.filter(x => x !== e);
     const g = newGecko({ name: unusedName(e), sex: e.sex, genes: e.genes, tang: e.tang, poly: e.poly, growth: 0, hunger: 60, gen: e.gen, hatched: true });
-    // 通常図鑑が完成した次のふ化から、卵に保存された両親と子の特徴で判定する。
+    // 架空モルフの判定はふ化時だけ。通常図鑑が完成した次の卵から、保存された両親と子の特徴を使う。
     const secret = G.dexComplete(S.dex) ? G.secretBirth(g, e.pmom, e.pdad) : undefined;
     if (secret) g.secretMorph = secret.id;
     g.parents = e.pmom ? { mom: e.pmom, dad: e.pdad } : { mom: { name: e.mom, sex: 'F' }, dad: { name: e.dad, sex: 'M' } };
