@@ -3535,6 +3535,8 @@
     fxBox.className = 'fx3d';
     container.appendChild(fxBox);
     let phoenixEffect = null, phoenixActive = false, phoenixTrail = null, phoenixSteps = null;
+    let phoenixAura = null;
+    const phoenixShoulder = V(0, 0, 0), phoenixTailTip = V(0, 0, 0);
     const camBtn = document.createElement('button');
     camBtn.type = 'button';
     camBtn.className = 'cam-btn';
@@ -3960,6 +3962,7 @@
       if (!look || look.id !== st.id || look.secretMorph !== 'phoenix') {
         if (st.act?.type === 'phoenix') endAct();
         stopPhoenixEffect(true);
+        if (phoenixAura) { phoenixAura.dispose(); phoenixAura = null; }
         phoenixTrail?.dispose(); phoenixTrail = null; phoenixSteps = null;
       }
       if (!look) {
@@ -5223,6 +5226,20 @@
       renderer.toneMappingExposure = .95 - (a.cameraMotion ? f.dark : f.dark * .5);
       if (st.gk.sparkleClock?.heat) st.gk.sparkleClock.heat.value = f.heat;
     }
+    function stepPhoenixCage() {
+      if (!st.phoenix || st.playpen || phoenixActive) {
+        phoenixAura?.hide();
+        return;
+      }
+      const gk = st.gk, bones = gk.bones;
+      if (!phoenixAura) phoenixAura = Phoenix.cageAura(scene, gk.stillSparkle);
+      bones.mid.getWorldPosition(phoenixShoulder);
+      (bones.tail || bones.t6).getWorldPosition(phoenixTailTip);
+      // 炎の根元を、歩いて曲がる体と家具に乗って持ち上がる尾に追従させる。
+      phoenixShoulder.y += .18 * gk.root.scale.x;
+      phoenixTailTip.y = Math.max(heightAt(phoenixTailTip.x, phoenixTailTip.z) + .075, phoenixTailTip.y);
+      gk.sparkleClock.heat.value = phoenixAura.step(st.t, phoenixShoulder, phoenixTailTip, st.yaw, st.size, TK, st.night);
+    }
     function stepPhoenixFootprints() {
       if (!st.phoenix || st.gk.stillSparkle) return;
       const feet = st.gait?.feet;
@@ -5704,11 +5721,14 @@
         camLook.lerp(_t, Math.min(1, dt * 4.2));
       } else if (st.observe && st.gk && !edit && !st.pair) {
         // 模型のサイズは変えず、全身と尾が見える距離で個体を追う。
-        _t.set(0, 0.3, -0.55);
+        const fire = st.phoenix && !st.playpen;
+        _t.set(0, .30, fire ? -.84 : -.55);
         st.gk.root.localToWorld(_t);
-        const D = LEN * 0.95 * st.size / (2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2)))
+        if (fire) _t.y += .38;
+        const span = Math.max(LEN * .95 * st.size, fire ? 9.0 * Phoenix.cageScale(st.size) : 0);
+        const D = span / (2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2)))
           * 1.1 * Math.max(1, 1.15 / camera.aspect);
-        const az = st.yaw + 0.85, elev = 0.58;
+        const az = st.yaw + (fire ? .49 : .85), elev = .58;
         _c.set(_t.x + Math.sin(az) * Math.cos(elev) * D, _t.y + Math.sin(elev) * D,
           _t.z + Math.cos(az) * Math.cos(elev) * D);
         camera.position.lerp(_c, Math.min(1, dt * 2.5));
@@ -5756,6 +5776,7 @@
         stepGecko(dt);
         stepPairing(dt);
         stepPhoenixEffect();
+        stepPhoenixCage();
         stepPhoenixFootprints();
         stepCamera(dt);
         renderer.render(scene, camera);
@@ -5797,7 +5818,10 @@
       setActive(v) {
         st.active = v;
         if (v) { last = performance.now(); resize(); }
-        else if (st.act?.type === 'phoenix') endAct();
+        else {
+          phoenixAura?.hide();
+          if (st.act?.type === 'phoenix') endAct();
+        }
       },
     };
   }

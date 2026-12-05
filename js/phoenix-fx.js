@@ -6,6 +6,7 @@
   const ease = x => { const u = clamp(x); return u * u * (3 - 2 * u); };
   const mix = (a, b, t) => a + (b - a) * t;
   const BIRTH = { beat: 1.82, flight: 3.94, end: 6.14 };
+  const cageScale = size => .60 + Math.min(1.38, size) * .24;
 
   function phase(t) {
     const charge = ease(t / 1.49) * (1 - ease((t - BIRTH.beat) / 1.45));
@@ -108,13 +109,24 @@
     });
   }
 
-  function emberCloud(count, idle = false) {
+  function wingPair(group, material) {
+    const geometry = wingGeometry();
+    const wings = [-1, 1].map(side => {
+      const pivot = new T.Group(), mesh = new T.Mesh(geometry, material);
+      mesh.renderOrder = 5; mesh.frustumCulled = false;
+      pivot.add(mesh); pivot.position.x = side * .10; group.add(pivot);
+      return { side, pivot };
+    });
+    return { geometry, wings };
+  }
+
+  function emberCloud(count, idle = false, blending = T.AdditiveBlending) {
     const geometry = new T.BufferGeometry(), positions = new Float32Array(count * 3), values = new Float32Array(count * 3);
     const p = new T.BufferAttribute(positions, 3).setUsage(T.DynamicDrawUsage);
     const a = new T.BufferAttribute(values, 3).setUsage(T.DynamicDrawUsage);
     geometry.setAttribute('position', p); geometry.setAttribute('aFlame', a);
     const material = new T.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+      transparent: true, depthWrite: false, blending,
       uniforms: { uPixelRatio: { value: Math.min(root.devicePixelRatio || 1, 1.6) } },
       vertexShader: `
         uniform float uPixelRatio;
@@ -178,6 +190,136 @@
     return new T.CanvasTexture(canvas);
   }
 
+  // 地面を伝う二重の炎。明るい床でも白い火の芯が見えるように、周りに赤い影を付ける。
+  function cageRing(clock, echo, bounds) {
+    const mesh = new T.Mesh(new T.CircleGeometry(1, 80), new T.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { uTime: clock, uEcho: echo, uBounds: bounds },
+      vertexShader: `
+        varying vec2 vRing, vGround;
+        void main() {
+          vRing = position.xy;
+          vGround = (modelMatrix * vec4(position, 1.0)).xz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime, uEcho;
+        uniform vec2 uBounds;
+        varying vec2 vRing, vGround;
+        void main() {
+          float r = length(vRing), az = atan(vRing.y, vRing.x);
+          float ripple = .022 * sin(az*13.0 - uTime*2.7) + .014 * sin(az*22.0 + uTime*3.5);
+          float inner = abs(r - .64 - ripple);
+          float outer = abs(r - .86 + ripple * .94);
+          float belt = (1.0 - smoothstep(.020,.091,inner)) * .83 + (1.0 - smoothstep(.016,.082,outer)) * .89;
+          float head = .43 + .57 * pow(.5 + .5 * cos(az*3.0 - uTime*3.1), 4.0);
+          float counter = .36 + .64 * pow(.5 + .5 * cos(az*4.0 + uTime*2.48 + 1.1), 3.0);
+          float core = (1.0-smoothstep(.004,.025,inner)) * head + (1.0-smoothstep(.003,.020,outer)) * counter;
+          float wave = (1.0-uEcho) * (1.0-smoothstep(.008,.048,abs(r-mix(.48,1.0,uEcho)))) * smoothstep(0.0,.08,uEcho);
+          float grain = .63 + .37 * sin(az*41.0 + r*47.0 + uTime*3.0) * sin(az*29.0 - r*62.0 + uTime*4.8);
+          vec3 c = mix(vec3(.38,.016,.014), vec3(1.0,.23,.026), clamp(core + wave * .7 + grain * .22,0.0,1.0));
+          c = mix(c, vec3(1.0,.91,.60), clamp(core * 1.2 + wave * .58,0.0,1.0));
+          vec2 edge = uBounds-abs(vGround);
+          float mask = smoothstep(.03,.34,min(edge.x, edge.y));
+          float halo = .23 * (1.0-smoothstep(.35,.98,r)) + .19 * exp(-6.0 * r);
+          gl_FragColor = vec4(c, min(.94,halo + belt * .49 + core * .45 + wave * .78) * mask * (1.0-smoothstep(.955,1.0,r)));
+          #include <encodings_fragment>
+        }`,
+    }));
+    mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 3;
+    return mesh;
+  }
+
+  function cageAura(scene, still) {
+    const group = new T.Group(); group.name = 'phoenix-cage-aura'; scene.add(group);
+    const clock = { value: 0 }, energy = { value: .55 }, alpha = { value: .95 }, echo = { value: 1 };
+    const bounds = { value: new T.Vector2() };
+    const crown = new T.Group(); crown.name = 'phoenix-cage-wings'; group.add(crown);
+    const material = featherMaterial(clock, alpha, energy), { geometry, wings } = wingPair(crown, material);
+    const tail = new T.Mesh(feathers([
+      [0,.05,.26,-.95,1.22,-1.49,.28,1.06], [0,.04,.30,-.53,1.88,-1.89,.32,1.24],
+      [0,.07,.31,.07,2.04,-1.78,.31,1.34], [0,.06,.25,.65,1.76,-1.67,.32,1.10],
+      [0,.05,.22,1.16,1.11,-1.37,.27,.94],
+    ]), material);
+    tail.name = 'phoenix-tail-flame'; tail.renderOrder = 5; tail.frustumCulled = false; group.add(tail);
+    const floor = cageRing(clock, echo, bounds); floor.name = 'phoenix-cage-rings'; group.add(floor);
+    const count = 96, { mesh: embers, p, a } = emberCloud(count, false, T.NormalBlending);
+    group.add(embers);
+    const tex = auraMap(), glow = new T.Sprite(new T.SpriteMaterial({
+      map: tex, color: '#FF632E', transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    }));
+    glow.renderOrder = 4; group.add(glow);
+    const light = new T.PointLight('#FF6F36', 1.7, 6.2, 2);
+    group.add(light);
+    let first = null;
+
+    function step(now, body, tip, yaw, size, cage, night) {
+      first ??= now;
+      const t = still ? .42 : now - first;
+      const beat = t % 6.2, pulse = ease((beat - .86) / .52) * (1 - ease((beat - 1.85) / 1.65));
+      const age = beat - 1.36, flare = age < 0 ? 0 : Math.exp(-3.35 * age);
+      const swing = .11 * Math.sin(t * 2.7) + .18 * (Math.sin(age * 7.3) * flare);
+      const scale = cageScale(size);
+      group.visible = true;
+      clock.value = t; energy.value = .51 + .35 * pulse + .27 * flare;
+      alpha.value = .87 + .11 * pulse;
+      echo.value = age < 0 ? 1 : clamp(age / 1.72);
+      bounds.value.set(cage.hw, cage.hd);
+      crown.position.copy(body);
+      crown.position.y += .085 + .12 * pulse;
+      crown.rotation.y = yaw; crown.scale.setScalar(scale);
+      for (const { side, pivot } of wings) {
+        pivot.scale.set(side * (.70 + .26 * pulse), .88 + .13 * pulse, 1);
+        pivot.rotation.set(0, side * (.29 - .21 * pulse), side * (.11 + .22 * pulse + swing - .31 * flare));
+      }
+      tail.position.copy(tip);
+      tail.position.y = Math.max(.10, tip.y + .065);
+      tail.rotation.set(-.13, yaw, .16 * Math.sin(t * 2.8));
+      tail.scale.setScalar(scale * (1.0 + .22 * pulse));
+      floor.position.set(body.x, .059, body.z);
+      const ringRadius = scale * (4.04 + .44 * pulse);
+      floor.scale.setScalar(ringRadius);
+      glow.position.set(body.x, body.y + .74, body.z);
+      glow.scale.set(5.5 * scale + pulse, 3.3 * scale + .45 * pulse, 1);
+      glow.material.opacity = .13 + .17 * pulse + .14 * flare;
+      light.position.set(body.x, body.y + 1.06 * scale, body.z);
+      light.intensity = (night ? 1.02 : 1.72) + .72 * pulse + 1.23 * flare;
+      light.distance = 4.9 + .9 * scale;
+
+      const cx = Math.cos(yaw), sx = Math.sin(yaw);
+      for (let i = 0; i < count; i++) {
+        const phase = (i * .618034) % 1, spin = i * 2.39996;
+        const drifting = i < 70, close = i < 38;
+        const d = drifting ? (t * (.31 + .13 * phase) + phase) % 1 : Math.max(0, age - phase * .50);
+        const turn = spin + (close ? t * 1.27 : d * 2.2);
+        const x = close ? Math.cos(turn) * ringRadius * (.63 + .20 * d) :
+          drifting ? Math.cos(turn) * (.16 + .97 * d) * scale : (i % 2 ? 1 : -1) * scale * (1.4 + 2.1 * phase + .54 * d);
+        const z = close ? Math.sin(turn) * ringRadius * (.63 + .20 * d) :
+          drifting ? -.24 - d * 1.20 * scale : Math.sin(turn) * (.24 + .80 * d) * scale - .73;
+        const y = close ? .10 + d * (.35 + .94 * phase) :
+          drifting ? Math.max(.12, tip.y + .08) + scale * (.20 + 1.65 * d) : body.y + 1.55 + d * (1.3 - 1.13 * d);
+        const base = drifting && !close ? tip : body;
+        p.setXYZ(i, base.x + cx * x + sx * z, Math.max(.075, y), base.z + cx * z - sx * x);
+        const fade = drifting ? Math.sin(Math.PI * d) ** .82 * (.63 + phase * .35) :
+          ease(d * 7.5) * (1 - ease((d - .72) / 1.26));
+        a.setXYZ(i, close ? 5.9 + 6.7 * phase : drifting ? 9.3 + 9.5 * phase : 16 + 16 * phase, fade, turn + d * .54);
+      }
+      p.needsUpdate = a.needsUpdate = true;
+      return .22 + .29 * pulse + .15 * flare;
+    }
+    return {
+      step,
+      hide() { group.visible = false; },
+      dispose() {
+        scene.remove(group);
+        geometry.dispose(); tail.geometry.dispose(); material.dispose();
+        floor.geometry.dispose(); floor.material.dispose();
+        embers.geometry.dispose(); embers.material.dispose();
+        glow.material.dispose(); tex.dispose();
+      },
+    };
+  }
+
   function idleEmbers() {
     const count = 26, { mesh, p, a } = emberCloud(count, true);
     mesh.name = 'phoenix-embers';
@@ -226,12 +368,8 @@
   function create(scene) {
     const effect = new T.Group(); effect.name = 'phoenix-show'; effect.visible = false; scene.add(effect);
     const clock = { value: 0 }, alpha = { value: 0 }, energy = { value: 0 };
-    const material = featherMaterial(clock, alpha, energy), geometry = wingGeometry(), bird = new T.Group();
-    const wings = [-1, 1].map(side => {
-      const pivot = new T.Group(), mesh = new T.Mesh(geometry, material);
-      mesh.renderOrder = 5; mesh.frustumCulled = false;
-      pivot.add(mesh); pivot.position.x = side * .10; bird.add(pivot); return { side, pivot };
-    });
+    const material = featherMaterial(clock, alpha, energy), bird = new T.Group();
+    const { geometry, wings } = wingPair(bird, material);
     const body = new T.Mesh(feathers([
       [0,.91,.26,0,-.65,-.25,.32,1.30], [0,.63,.31,-.12,1.17,.06,.18,1.09],
       [.02,.86,.35,.24,1.05,.39,.09,1.25], [0,.05,-.22,-.03,-1.81,-1.20,.18,.99],
@@ -313,5 +451,5 @@
     }
     return { step, hide, dispose };
   }
-  root.LeopaPhoenixFX = { BIRTH, phase, idleEmbers, footprints, create };
+  root.LeopaPhoenixFX = { BIRTH, phase, idleEmbers, footprints, cageScale, cageAura, create };
 })(window);
