@@ -1164,21 +1164,21 @@
       ${add.length ? `<p class="muted small">ショップで、${add.join('・')}の遺伝子を持つお相手も探しましょう。</p>` : ''}
       ${avoid.length ? `<p class="muted small">ショップで、${avoid.join('・')}の遺伝子を持たないお相手も探しましょう。</p>` : ''}`;
   }
-  function pairAdviceHTML(entry, row, moms, dads, now, offerHelp) {
+  function pairAdviceHTML(entry, row, moms, dads, offerHelp) {
     const mom = moms[row.m], dad = dads[row.d], model = G.targetModel(entry.id);
     const traits = pairTraitRows(model, mom, dad);
-    const estimate = pairEstimate(row.p, model.approximate), problems = pairProblems(mom, dad, now);
+    const estimate = pairEstimate(row.p, model.approximate);
     return `<div class="pair-card pair-advice-card">
       <b>${esc(mom.name)} ♀ × ${esc(dad.name)} ♂</b>
       ${estimate ? `<p class="small">${esc(entry.name)}は卵1こあたり ${estimate}。</p>` : ''}
       ${traits.length ? pairTraitsHTML(traits, '子の目安', entry.name) : ''}
       ${row.blocked ? geneAdvice(model, mom, dad) : traitAdvice(traits, mom, dad, offerHelp)}
-      <p class="small ${problems.length ? 'muted' : 'good'}">${problems.length ? problems.join('<br>') : 'いまペアリングできます'}</p>
+      <p class="small good">いまペアリングできます</p>
       <button class="act ghost wide" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button></div>`;
   }
   function noPairAdvice(entry, moms, dads) {
-    if (!moms.length || !dads.length) return 'オスとメスをそろえると、おすすめが見られます。';
-    if (entry.id === SHTCTB) return 'いまいるオスとメスはどちらもブリザードなので、SHTCTBには模様のあるお相手を探しましょう。';
+    if (!moms.length || !dads.length) return 'いまペアリングできるオスとメスがそろうと、おすすめが見られます。';
+    if (entry.id === SHTCTB) return 'いま組めるオスとメスはどちらもブリザードなので、SHTCTBには模様のあるお相手を探しましょう。';
     if (entry.parentHint) return entry.parentHint;
     const roster = moms.concat(dads), rules = G.targetModel(entry.id).geneRules;
     const missing = rules.filter(rule => rule.min > 0 && roster.every(g => !g.genes?.[rule.key]));
@@ -1197,10 +1197,11 @@
       const list = isReady(row) ? ready : later;
       if (list.length < pairPlan.limit) list.push(row);
     }
-    // 届いた条件に余分な点を足さず、届いていない条件の差が小さいペアを優先する。
+    // いま組めるペアから、届いていない条件の差が小さいものを優先する。
     const compareAdvice = (a, b) => a.blocked - b.blocked || b.met - a.met || a.gap - b.gap ||
-      a.geneGap - b.geneGap || Number(isReady(b)) - Number(isReady(a)) || b.p - a.p;
+      a.geneGap - b.geneGap || b.p - a.p;
     for (const row of advice) {
+      if (!isReady(row)) continue;
       if (top.length < 3 || compareAdvice(row, top[top.length - 1]) < 0) {
         top.push(row); top.sort(compareAdvice);
         if (top.length > 3) top.pop();
@@ -1209,9 +1210,10 @@
     let adviceHTML = '';
     if (!direct.length || entry.id === SHTCTB) {
       const shop = '<button class="act ghost wide" data-action="pairPlanShop">ショップのおむかえを見る</button>';
-      const body = top.length ? `${pairAdviceHTML(entry, top[0], moms, dads, now, !direct.length)}
-        ${top.length > 1 ? `<details class="pair-advice-more"><summary>ほかのおすすめも見る</summary><div class="pair-results">${top.slice(1).map(row => pairAdviceHTML(entry, row, moms, dads, now)).join('')}</div></details>` : ''}
-        ${direct.length ? '' : shop}` : `<p class="notice">${noPairAdvice(entry, moms, dads)}</p>${shop}`;
+      const body = top.length ? `${pairAdviceHTML(entry, top[0], moms, dads, !direct.length)}
+        ${top.length > 1 ? `<details class="pair-advice-more"><summary>ほかのおすすめも見る</summary><div class="pair-results">${top.slice(1).map(row => pairAdviceHTML(entry, row, moms, dads)).join('')}</div></details>` : ''}
+        ${direct.length ? '' : shop}`
+        : `<p class="notice">${noPairAdvice(entry, moms.filter((_, i) => momReady[i]), dads.filter((_, i) => dadReady[i]))}</p>${shop}`;
       adviceHTML = direct.length ? `<details class="pair-advice"${pairPlan.fromTarget ? ' open' : ''}><summary>目標に近づくおすすめペア</summary>${body}</details>`
         : `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${body}</section>`;
     }

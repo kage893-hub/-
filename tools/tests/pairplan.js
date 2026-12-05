@@ -83,22 +83,32 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.locator('#pairPlanTarget').selectOption('SHTCTB');
   const advice = p.locator('.pair-advice-card').first();
   assert.match(await p.locator('#pairResults').textContent(), /候補 0組/);
+  assert.equal(await p.locator('.pair-advice-card').count(), 1);
   assert.match(await advice.textContent(), /次に近づけたいのは 頭の斑点/);
-  assert.match(await advice.textContent(), /みかん ♀ × こはく ♂/);
-  assert.match(await advice.textContent(), /こはく：まだアダルト/);
+  assert.match(await advice.textContent(), /みかん ♀ × あかね ♂/);
+  assert.match(await advice.textContent(), /いまペアリングできます/);
   assert.match(await advice.textContent(), /タンジェリン度70以上を保ちつつ/);
   assert.match(await advice.textContent(), /ショップで探すなら、頭の斑点が少ないメス/);
-  assert.deepEqual(await advice.locator('tbody tr td:first-of-type').allTextContents(), ['74', '18', '28', '46']);
+  assert.deepEqual(await advice.locator('tbody tr td:first-of-type').allTextContents(), ['90', '18', '33', '46']);
   await p.waitForFunction(() => !document.querySelector('#toast').classList.contains('show'));
   await p.locator('#pairResults > p').first().evaluate(el => el.scrollIntoView({ block: 'start' }));
   await p.screenshot({ path: OUT + '/shtctb-advice.png', animations: 'disabled' });
   assert.equal(await p.locator('.pair-candidates .pair-card').count(), 0);
   assert.ok(!(await advice.textContent()).includes('%'));
+  // メスが抱卵したら、同じ遺伝条件でもおすすめから外れる。
+  await p.evaluate(() => { __leopaState().geckos[0].gravid = { layAt: Date.now() + 86400000 }; });
+  await p.locator('#pairPlanTarget').selectOption('タンジェリン');
+  await p.locator('#pairPlanTarget').selectOption('SHTCTB');
+  assert.equal(await p.locator('.pair-advice-card').count(), 0);
+  assert.match(await p.locator('.pair-advice').textContent(), /いまペアリングできるオスとメスがそろうと/);
+  await p.evaluate(() => { __leopaState().geckos[0].gravid = null; });
+  await p.locator('#pairPlanTarget').selectOption('タンジェリン');
+  await p.locator('#pairPlanTarget').selectOption('SHTCTB');
   await advice.locator('[data-action=pairPlanChoose]').click();
   assert.equal(await p.locator('#pairPlanMom').inputValue(), 'sht-0');
-  assert.equal(await p.locator('#pairPlanDad').inputValue(), 'sht-1');
+  assert.equal(await p.locator('#pairPlanDad').inputValue(), 'sht-2');
   assert.equal(await p.locator('.pair-chance').count(), 0);
-  assert.equal(await p.locator('[data-action=pairFromPlan]').isDisabled(), true);
+  assert.equal(await p.locator('[data-action=pairFromPlan]').isEnabled(), true);
   await p.locator('[data-action=goalSave]').click();
   await p.locator('#sheetBody [data-action=breedingGoals]').click();
   assert.doesNotMatch(await p.locator('.goal-card').textContent(), /%/);
@@ -109,6 +119,8 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.locator('#pairPlanTarget').selectOption('タンジェリン');
   await p.locator('#pairPlanTarget').selectOption('SHTCTB');
   await p.waitForFunction(() => document.querySelector('.pair-advice-card').textContent.includes('あたまのてんてん'));
+  assert.equal(await p.locator('.pair-advice-card').count(), 2);
+  assert.match(await advice.textContent(), /みかん ♀ × こはく ♂/);
   assert.match(await advice.textContent(), /いまけっこんできます/);
   assert.ok(!/[一-龯]/.test(await advice.textContent()));
   assert.ok(await p.locator('.pair-plan').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
@@ -147,14 +159,15 @@ fs.mkdirSync(OUT, { recursive: true });
   // 遺伝子の目標でも、足りない遺伝子を次にそろえられるペアを案内する。
   await p.evaluate(() => {
    const S = __leopaState(), base = S.geckos[0];
-   S.geckos = [{ alb: 2 }, { ecl: 2 }, {}].map((genes, i) => ({ ...structuredClone(base), id: 'gene-' + i,
-    name: ['ほし', 'ゆき', 'もも'][i], sex: i ? 'M' : 'F', genes: LeopaGenetics.normGenes(genes), tang: 15,
-    poly: { ...base.poly, lav: i ? 0 : 10 }, growth: 180, hunger: 90, gravid: null, restUntil: 0 }));
+   S.geckos = [{ alb: 2 }, { ecl: 2 }, {}, { ecl: 2 }].map((genes, i) => ({ ...structuredClone(base), id: 'gene-' + i,
+    name: ['ほし', 'ゆき', 'もも', 'そら'][i], sex: i ? 'M' : 'F', genes: LeopaGenetics.normGenes(genes), tang: 15,
+    poly: { ...base.poly, lav: i ? 0 : 10 }, growth: 180, hunger: i === 2 ? 10 : 90, gravid: null, restUntil: i === 3 ? Date.now() + 86400000 : 0 }));
    S.selected = 'gene-0';
   });
   await p.locator('[data-view=eggs]').click(); await p.locator('[data-action=pairPlanner][data-mode=target]').click();
   await p.locator('#pairPlanTarget').selectOption('ディアブロブランコ');
   assert.equal(await p.locator('.pair-candidates .pair-card').count(), 0);
+  assert.equal(await p.locator('.pair-advice-card').count(), 1);
   assert.match(await advice.textContent(), /ほし ♀ × ゆき ♂/);
   assert.match(await advice.textContent(), /トレンパーアルビノ・エクリプスの遺伝子を受け継いだ子/);
   assert.match(await advice.textContent(), /ブリザードの遺伝子を持つお相手も探しましょう/);
@@ -218,6 +231,6 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.locator('#pairResults').getByText('候補 0組', { exact: true }).waitFor();
   assert.match(await p.locator('.pair-advice').textContent(), /エクリプス・ブリザードの遺伝子を持つ/);
   assert.deepEqual(errors, []);
-  console.log('逆引き・交配・保存・達成済みと未達の比較・0.1%で絞り込み・遺伝子と色のおすすめ・孵化・ひらがな・500匹62500組・切り替え・再表示 OK ' + JSON.stringify({ approximateMs, firstPaintMs })); console.log('[]');
+  console.log('逆引き・交配・保存・達成済みと未達の比較・0.1%で絞り込み・繁殖可能なペアのおすすめ・孵化・ひらがな・500匹62500組・切り替え・再表示 OK ' + JSON.stringify({ approximateMs, firstPaintMs })); console.log('[]');
  } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
