@@ -28,7 +28,7 @@
   // 実際の日数をゲーム内の時間に直す（抱卵・ふ化・おやすみも成長と同じ速さで進む）
   const realDays = d => d * DAYMS / speedX();
   const INCUBATOR_START = 12, INCUBATOR_MAX = 24, INCUBATOR_STEP = 2, INCUBATOR_PRICE_STEP = 500;
-  const CASE_MAX = 500;
+  const CASE_MAX = 2500;
 
   const FOODS = {
     cricketS: { name: 'コオロギS', hunger: 9, growth: 2, price: 4, pack: 10, desc: '小さめのコオロギ。ベビーにちょうどいい大きさ' },
@@ -163,6 +163,8 @@
     { t: 29.5, label: '29.5℃', note: 'オスメス半々', days: 58, pMale: 0.5 },
     { t: 32, label: '32℃', note: 'オスが多い', days: 40, pMale: 0.9 },
   ];
+  const nameKey = name => String(name).normalize('NFKC').trim().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase();
+  const nameIdentity = name => nameKey(name).replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
   const NAME_THEMES = {
     white: ['ゆき', 'ゆきみ', 'こゆき', 'しろ', 'しろくま', 'みるく', 'ばにら', 'ほいっぷ', 'めれんげ', 'ましゅ', 'とうふ', 'はく', 'ぱーる', 'こっとん', 'わたあめ', 'すふれ', 'まゆ', 'ふわり', 'あわゆき', 'こなゆき', 'もち', 'もちこ', 'もちまる', 'しろまる', 'しろた', 'しろみ', 'ゆきまる', 'ゆきだま', 'ゆきの', 'ふぶき', 'しも', 'しもばしら', 'つらら', 'ひょう', 'こおり', 'こおりん', 'まふゆ', 'すのー', 'ぶらん', 'しふぉん', 'くりーむ', 'みるきー', 'らて', 'ふぉーむ', 'しゅがー', 'さとう', 'こな', 'こめ', 'おこめ', 'おかゆ', 'しろあん', 'はんぺん', 'だいふく', 'こめこ', 'わた'],
     dark: ['くろ', 'くろまめ', 'くろみつ', 'すみ', 'よる', 'よぞら', 'かげ', 'おはぎ', 'ちょこ', 'びたー', 'くろごま', 'あんこ', 'かかお', 'もか', 'くろすけ', 'くろた', 'ねろ', 'おれお', 'くろまる', 'つきかげ', 'くろぼう', 'くろべえ', 'くろこ', 'くろみ', 'まっくろ', 'こくとう', 'こくまろ', 'かりんとう', 'ひじき', 'こんぶ', 'わかめ', 'のりまき', 'のりたま', 'すみまる', 'すみか', 'すみぞめ', 'すずり', 'ぼくじゅ', 'こくよう', 'おぶしだん', 'おにきす', 'たん', 'たんぽ', 'たんたん', 'ちゃこーる', 'びーん', 'えすぷれっそ', 'ぶらうにー', 'がとー', 'とりゅふ', 'ちょこまる', 'ちょこた', 'くろっぷ', 'やみ', 'こくう'],
@@ -172,6 +174,42 @@
     stars: ['しりうす', 'あるたいる', 'でねぶ', 'ぷれあです', 'あんどろめだ', 'ねびゅら', 'くえーさー', 'せいら', 'るみな', 'ほしぞら', 'ほしみ', 'きらら', 'きらり', 'きら', 'すてら', 'のば', 'るちあ', 'りゅうせい', 'ながれぼし', 'あかつき'],
   };
   const NAMES = ['きなこ', 'マロン', 'ゆず', 'こはく', 'ぽてと', 'みかん', 'だいず', 'あんず', 'ごま', 'ちくわ', 'むぎ', 'ぷりん', 'すず', 'こむぎ', 'はな', 'そら', 'くるみ', 'おもち', 'たまき', 'ぽん', 'レモン', 'ココア', 'しらたま', 'のり', 'べに', ...Object.values(NAME_THEMES).flat()];
+  // 元の300種類を残し、色や模様に沿った呼び名を追加。かな表記が重なるものは一度だけ登録。
+  const nameKeys = new Map(NAMES.map(n => [n, nameIdentity(n)]));
+  const neutralNames = [];
+  {
+    const seen = new Set(nameKeys.values());
+    function addNames(pool, roots, endings, count = 250) {
+      for (const ending of endings.split(' ')) for (const root of roots.split(' ')) {
+        const name = root + ending, key = nameIdentity(name);
+        if (seen.has(key) || name.length > 10) continue;
+        seen.add(key); nameKeys.set(name, key);
+        NAMES.push(name); pool.push(name);
+        if (!--count) return;
+      }
+    }
+    addNames(NAME_THEMES.white,
+      'ゆき しろ わた もち ふわ こゆき しも きり はく みるく ましゅ くも あわ まゆ うさ しずく こな こめ こおり みぞれ あられ すのー ぱーる ほいっぷ しふぉん すふれ しらたま まふゆ さら つらら ふゆ しお こっとん こはく',
+      'まる たん りん っこ み もち ぽん のすけ ちゃん');
+    addNames(NAME_THEMES.dark,
+      'くろ すみ かげ よる くろみつ ちょこ もか かかお ごま こげ のり あん こく くろまめ やみ こげちゃ こんぶ ひじき ねろ くるみ びたー おはぎ つき くろごま あずき くり ちゃ そば くろねこ たぬ くま こぐま まめ すす',
+      'すけ まる きち たろう りん もち べえ ぽん ちゃん');
+    addNames(NAME_THEMES.orange,
+      'ゆず みかん あんず あかね ひなた びわ はにー りんご いちご もみじ あさひ ひま ぽんかん はち かりん こなつ きん こがね きつね ぽてと たんぽぽ もなか べに うめ あめ きなこ れもん なつ ぷりん こむぎ まろん くりーむ だいだい こはる',
+      'ぽん まる りん あめ もち たん っち ぱん ちゃん');
+    addNames(NAME_THEMES.soft,
+      'ふじ さくら はな らら ゆめ すみれ もも こもも つぼみ れんげ みお はる あじさい すず らん りら りり ねね まい ひな もえ つゆ あや なでしこ りん ふう かの ひめ まり まな なの りこ ゆい すい',
+      'の か り こ み ひめ まる ちゃん りん');
+    addNames(NAME_THEMES.pattern,
+      'とら しま まめ てん ぽち つぶ ごま てまり みけ べっこう ちっぷ どっと みず こてつ ひょう ぷち もこ たま まろ ぴこ まーぶる ぽっけ まる こま ぽん ころ ぴょこ ぶち うず きじ ふち ぼたん もなか ちび',
+      'まる すけ きち た りん のすけ ひめ たろう ちゃん');
+    addNames(NAME_THEMES.stars,
+      'ほし そら つき きら るな ひかり ぎん よぞら すばる こすも べが あま るり ほたる あお なな ゆう みかづき あかつき かなた きん ひな せい あさ よい てん みら ひより しずく はれ なぎ みな とわ りゅう',
+      'まる りん の み ひめ たん きち ちゃん ぽん');
+    addNames(neutralNames,
+      'れお ぷく こむぎ ぽて ぴこ ころ もこ ちび ぽん もな うた まる くう すず そら ふく ちゃちゃ ぴの まめ ぷりん りく うみ かい はる もぐ らむ ここ ちょこ くる みみ ぽむ',
+      'たん っち すけ ちゃん きち まる りん ぽん ひめ たろう', 200);
+  }
   const TIPS = [
     'レオパ（ヒョウモントカゲモドキ）にはまぶたがあるので、まばたきができます。',
     'レオパはトイレの場所を決める習性があります。フンはいつもケースの同じ隅に。',
@@ -232,11 +270,44 @@
   const timeJa = h => h < 5 ? '夜' : h < 8 ? '朝' : h < 16 ? '昼' : h < 19 ? '夕方' : '夜';
 
   // ---------- 保存
+  // 閉じる直前にも書き切れるように同期圧縮。小さいセーブと書き出し用の控えは従来の形式のまま。
+  function toBase64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(bin);
+  }
+  const COMPRESS_AT = 1500000;
+  function storeState(json, packed) {
+    if (json.length < COMPRESS_AT) {
+      try { localStorage.setItem(SAVE_KEY, json); return; }
+      catch (e) { if (e.name !== 'QuotaExceededError') throw e; }
+    }
+    if (!packed) packed = toBase64(fflate.gzipSync(new TextEncoder().encode(json), { level: 1 }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ gzip: packed, checksum: checksum(packed) }));
+  }
+  function readState(raw) {
+    const data = JSON.parse(raw);
+    if (!data?.gzip) return data;
+    if (checksum(data.gzip) !== data.checksum) throw Error('セーブの検査に失敗');
+    const bin = atob(data.gzip), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(fflate.gunzipSync(bytes)));
+  }
   function load() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) { const s = JSON.parse(raw); if (s && (s.v === 1 || s.v === 2)) return migrate(s); }
-    } catch (e) { /* 保存できない環境でも遊べる */ }
+      if (raw) {
+        const s = readState(raw);
+        if (s && (s.v === 1 || s.v === 2)) return migrate(s);
+        throw Error('未対応のセーブ');
+      }
+    } catch (e) {
+      // 読み込めなかった記録を初期データで上書きしない。
+      if (e.name !== 'SecurityError') {
+        saveLocked = true;
+        setTimeout(() => toast('セーブを読みこめません。上書きせずに保存を止めました'), 500);
+      }
+    }
     return null;
   }
   // 古いデータ（見た目の遺伝がない版）を新しい形にそろえる
@@ -334,13 +405,22 @@
     toast('ほかの画面で進めたデータがあるので、読みこみなおします');
     setTimeout(() => location.reload(), 1200);
   }
-  function saveNow() {
+  let saveRevision = 0;
+  async function saveNow(background = false) {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (saveLocked || !S) return;
     if (otherSavedNewer()) { reloadForNewer(); return; }
     try {
       window.LeopaFamily.sync(S);
-      localStorage.setItem(SAVE_KEY, JSON.stringify(S));
+      const revision = ++saveRevision, json = JSON.stringify(S);
+      let packed;
+      // 通常の自動保存はブラウザの圧縮処理に任せる。待っている間の即時保存や別タブを優先。
+      if (background && json.length >= COMPRESS_AT && window.CompressionStream) {
+        try { packed = (await gzipB64(json)).b64; } catch (e) { /* 同期圧縮に切り替える */ }
+        if (saveLocked || revision !== saveRevision) return;
+        if (otherSavedNewer()) { reloadForNewer(); return; }
+      }
+      storeState(json, packed);
       lastStamp = Date.now();
       localStorage.setItem(STAMP_KEY, JSON.stringify({ id: INSTANCE, at: lastStamp }));
       saveFailShown = false;
@@ -352,7 +432,7 @@
   window.__leopaSave = () => ({ INSTANCE, lastStamp, stamp: readStamp(), saveLocked }); // 動作確認用
   window.addEventListener('storage', e => { if (e.key === STAMP_KEY && otherSavedNewer()) reloadForNewer(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && saveLocked && otherSavedNewer()) location.reload(); });
-  function save() { if (!saveTimer) saveTimer = setTimeout(saveNow, 1500); }
+  function save() { if (!saveTimer) saveTimer = setTimeout(() => saveNow(true), 1500); }
   window.addEventListener('pagehide', () => saveNow());
   // アルバムの写真は、ふだんのデータとは別に1枚ずつしまう（保存を軽くするため）
   const PHOTO_KEY = id => 'leopa-photo-' + id;
@@ -438,8 +518,6 @@
   }
   const unseen = x => G.dexMatches(x.genes, x.tang, x.poly).some(id => !S.dex[id]);
   // 呼び名の候補だけを選ぶ。すでに付いている名前や、見た目の数値は変えない。
-  const nameKey = name => String(name).normalize('NFKC').trim().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase();
-  const nameIdentity = name => nameKey(name).replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
   function unusedName(look = {}, reserved = []) {
     const used = new Set(S.geckos.map(g => nameIdentity(g.name)).concat(reserved.map(nameIdentity))), genes = G.normGenes(look.genes), p = look.poly || {};
     let preferred;
@@ -449,12 +527,12 @@
     else if ((look.tang || 0) >= 65) preferred = NAME_THEMES.orange.concat(['みかん', 'あんず', 'べに']);
     else if ((p.lav || 0) >= 65) preferred = NAME_THEMES.soft;
     else if (genes.alb === 2 || genes.bell === 2) preferred = NAME_THEMES.soft.concat(NAME_THEMES.white);
-    else if ((p.aberrant || 0) >= 60) preferred = ['しま', 'とら', 'たいが', 'ぽるか'];
-    else if ((p.spots || 0) >= 60) preferred = ['ごま', 'ごましお', 'みずたま', 'どっと', 'てんてん', 'ちょこちっぷ', 'まだら', 'ぽるか'];
-    else preferred = ['きなこ', 'マロン', 'ゆず', 'こはく', 'ぽてと', 'だいず', 'ちくわ', 'むぎ', 'ぷりん', 'こむぎ', 'くるみ', 'レモン'];
+    else if ((p.aberrant || 0) >= 60) preferred = NAME_THEMES.pattern.slice(10);
+    else if ((p.spots || 0) >= 60) preferred = ['ごま', 'ごましお', 'みずたま', 'どっと', 'てんてん', 'ちょこちっぷ', 'まだら', 'ぽるか', ...NAME_THEMES.pattern.slice(35)];
+    else preferred = ['きなこ', 'マロン', 'ゆず', 'こはく', 'ぽてと', 'だいず', 'ちくわ', 'むぎ', 'ぷりん', 'こむぎ', 'くるみ', 'レモン', ...neutralNames];
     // 合う名前を使い切ったら、色を限定しない呼び名、そのほかの未使用候補へ。
-    for (const pool of [preferred, ['すず', 'はな', 'そら', 'たまき', 'ぽん', 'まゆ', 'ふわり', 'かすみ'], NAMES]) {
-      const free = pool.filter(n => !used.has(nameIdentity(n)));
+    for (const pool of [preferred, ['すず', 'はな', 'そら', 'たまき', 'ぽん', 'まゆ', 'ふわり', 'かすみ'], neutralNames, NAMES]) {
+      const free = pool.filter(n => !used.has(nameKeys.get(n)));
       if (free.length) return pick(free);
     }
     let suffix = 1;
@@ -727,6 +805,30 @@
 
   // ---------- シート（下から出るパネル）
   let sheetReturnFocus = null;
+  // 一覧には表示中のページの行だけを作る。検索や出品の対象は常に全ページ。
+  function fillList(el, items, row, page = 0, size = 100) {
+    const pages = Math.ceil(items.length / size);
+    page = clamp(Number(page), 0, Math.max(0, pages - 1));
+    el.dataset.page = page;
+    const start = page * size;
+    const nav = pages <= 1 ? '' : `<div class="list-nav">
+      <button class="act sm" ${page ? '' : 'disabled'} aria-label="前のページ">‹ 前へ</button>
+      <select aria-label="ページ">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${page === i ? 'selected' : ''}>${i * size + 1}〜${Math.min(items.length, (i + 1) * size)} / ${items.length}</option>`).join('')}</select>
+      <button class="act sm" ${page + 1 < pages ? '' : 'disabled'} aria-label="次のページ">次へ ›</button></div>`;
+    setHTML(el, nav + items.slice(start, start + size).map((item, i) => row(item, start + i)).join('') + nav);
+    const go = next => {
+      fillList(el, items, row, next, size);
+      const sheet = el.closest('#sheetBody');
+      if (sheet && !el.closest('.lineage')) sheet.scrollTop = 0;
+      else el.scrollIntoView({ block: 'start' });
+      $('select', el)?.focus({ preventScroll: true });
+    };
+    for (const bar of el.querySelectorAll('.list-nav')) {
+      bar.firstElementChild.onclick = () => go(page - 1);
+      bar.lastElementChild.onclick = () => go(page + 1);
+      $('select', bar).onchange = e => go(e.target.value);
+    }
+  }
   function openSheet(html, options) {
     const wrap = $('#sheet');
     if (wrap.hidden) sheetReturnFocus = document.activeElement;
@@ -1117,13 +1219,20 @@
   }
 
   function pairSearch(entry, moms, dads) {
-    const keyOf = g => [g.id, g.name, g.genes, g.tang, g.poly];
+    const now = Date.now();
+    const keyOf = g => [g.id, g.name, g.genes, g.tang, g.poly, !pairBlock(g, now)];
     const key = JSON.stringify([moms.map(keyOf), dads.map(keyOf)]);
     if (key !== pairRosterKey) { pairRosterKey = key; pairSearchCache.clear(); }
     const saved = pairSearchCache.get(entry.id);
-    if (saved) return saved;
+    if (saved && (saved.count <= saved.limit || pairPlan.limit <= saved.limit)) return saved;
     const model = G.targetModel(entry.id), size = moms.length * dads.length, isShtctb = entry.id === SHTCTB;
-    const direct = [], advice = [];
+    // 最大156万組を配列に残さず、全件数と表示に必要な上位候補だけを保持。
+    const result = { direct: [], advice: [], count: 0, limit: Math.max(100, pairPlan.limit * 2) };
+    const { direct, advice, limit } = result;
+    const momReady = moms.map(g => !pairBlock(g, now)), dadReady = dads.map(g => !pairBlock(g, now));
+    const compare = (a, b) => b.ready - a.ready || b.p - a.p;
+    const compareAdvice = (a, b) => a.blocked - b.blocked || b.met - a.met || a.gap - b.gap ||
+      a.geneGap - b.geneGap || b.p - a.p;
     let cursor = 0, advising = false;
     function advance() {
       const until = performance.now() + 8;
@@ -1132,22 +1241,34 @@
         if (cursor === size) { cursor = 0; advising = true; }
         const m = Math.floor(cursor / dads.length), d = cursor % dads.length, mom = moms[m], dad = dads[d];
         const p = advising ? 0 : model.chance(mom, dad);
-        if (p >= PAIR_MIN_CHANCE) direct.push({ m, d, p });
-        if (isShtctb || advising) {
+        const ready = momReady[m] && dadReady[d];
+        if (p >= PAIR_MIN_CHANCE) {
+          result.count++;
+          direct.push({ m, d, p, ready });
+          if (direct.length >= 2 * limit) { direct.sort(compare); direct.length = limit; }
+        }
+        if (ready && (isShtctb || advising)) {
           const progress = pairProgress(model, mom, dad, isShtctb);
-          if (progress) advice.push({ m, d, p, ...progress });
+          if (progress) {
+            const row = { m, d, p, ...progress };
+            if (advice.length < 3 || compareAdvice(row, advice[2]) < 0) {
+              advice.push(row); advice.sort(compareAdvice);
+              if (advice.length > 3) advice.pop();
+            }
+          }
         }
         cursor++;
         if (size > 1000 && cursor % 32 === 0 && performance.now() >= until) return false;
       }
-      direct.sort((a, b) => b.p - a.p);
+      direct.sort(compare);
       if (pairSearchCache.size >= 2) pairSearchCache.delete(pairSearchCache.keys().next().value);
-      pairSearchCache.set(entry.id, { direct, advice });
+      delete result.advance;
+      pairSearchCache.set(entry.id, result);
       return true;
     }
-    if (size > 1000) return { direct, advice, advance };
-    advance();
-    return { direct, advice };
+    if (size > 1000) result.advance = advance;
+    else advance();
+    return result;
   }
 
   const PAIR_FEATURES = {
@@ -1226,24 +1347,8 @@
     return hints.length ? `ショップで、${hints.join('や、')}を探しましょう。` : 'ショップで、目標に必要な特徴を持つお相手を探しましょう。';
   }
   function pairSearchHTML(entry, search, moms, dads) {
-    const { direct, advice } = search, now = Date.now();
+    const { direct, advice: top, count } = search, now = Date.now();
     const momReady = moms.map(g => !pairBlock(g, now)), dadReady = dads.map(g => !pairBlock(g, now));
-    const isReady = row => momReady[row.m] && dadReady[row.d];
-    const ready = [], later = [], top = [];
-    for (const row of direct) {
-      const list = isReady(row) ? ready : later;
-      if (list.length < pairPlan.limit) list.push(row);
-    }
-    // いま組めるペアから、届いていない条件の差が小さいものを優先する。
-    const compareAdvice = (a, b) => a.blocked - b.blocked || b.met - a.met || a.gap - b.gap ||
-      a.geneGap - b.geneGap || b.p - a.p;
-    for (const row of advice) {
-      if (!isReady(row)) continue;
-      if (top.length < 3 || compareAdvice(row, top[top.length - 1]) < 0) {
-        top.push(row); top.sort(compareAdvice);
-        if (top.length > 3) top.pop();
-      }
-    }
     let adviceHTML = '';
     if (!direct.length || entry.id === SHTCTB) {
       const shop = '<button class="act ghost wide" data-action="pairPlanShop">ショップのおむかえを見る</button>';
@@ -1254,13 +1359,13 @@
       adviceHTML = direct.length ? `<details class="pair-advice"${pairPlan.fromTarget ? ' open' : ''}><summary>目標に近づくおすすめペア</summary>${body}</details>`
         : `<section class="pair-advice" aria-labelledby="pairAdviceTitle"><h4 id="pairAdviceTitle">目標に近づくおすすめペア</h4>${body}</section>`;
     }
-    const head = `<p class="small"><b>候補 ${direct.length}組</b> <span class="muted">（卵1こあたり0.1%以上）</span></p>`;
-    const cards = ready.concat(later).slice(0, pairPlan.limit).map(({ m, d, p }) => {
+    const head = `<p class="small"><b>候補 ${count}組</b> <span class="muted">（卵1こあたり0.1%以上）</span></p>`;
+    const cards = direct.slice(0, pairPlan.limit).map(({ m, d, p }) => {
       const mom = moms[m], dad = dads[d];
       return `<div class="pair-card">${pairParentHTML(mom)}${pairParentHTML(dad)}<div class="pair-chance"><span>${esc(entry.name)}の予想</span><b>${pairEstimate(p, !!entry.traits)}</b></div>
         <button class="act ghost" data-action="pairPlanChoose" data-mom="${esc(mom.id)}" data-dad="${esc(dad.id)}">この親で予想を見る</button>${pairStartHTML(mom, dad, now)}</div>`;
     }).join('');
-    const more = direct.length > pairPlan.limit ? '<button class="act wide" data-action="pairPlanMore">ほかの候補も見る</button>' : '';
+    const more = count > pairPlan.limit ? '<button class="act wide" data-action="pairPlanMore">ほかの候補も見る</button>' : '';
     return `${head}${adviceHTML}<div class="pair-candidates">${cards}</div>${more}`;
   }
   function pairForecastHTML(mom, dad) {
@@ -1512,7 +1617,7 @@
       openSheet(`<div class="hatch3d" id="hatch3d"></div><p class="muted hatch-say" id="hatchSay">カタカタ……</p><p class="muted small">画面をタップすると、とばせます</p>`);
       let done = false;
       const say = t => { const el = $('#hatchSay'); if (el) el.textContent = t; };
-      L3.hatchScene($('#hatch3d'), lookOf(g), ev => {
+      L3.hatchScene($('#hatch3d'), { ...lookOf(g), marked: e.marked, eggSeed: strHash(e.id) }, ev => {
         if (ev === 'crack' || ev === 'crack2') sfx('crack');
         if (ev === 'ignite') { sfx('phoenixCharge'); say('ひびの奥が光りはじめた……'); }
         if (ev === 'crack2') say('ピキッ……ひびが入った！');
@@ -1525,7 +1630,7 @@
       return;
     }
     // 卵がカタカタ → パカッ → 誕生
-    openSheet(`<div class="hatching${phoenix ? ' phoenix-fallback' : ''}"><div class="hatch-egg">${A.egg()}</div><p class="muted">カタカタ……</p></div>`);
+    openSheet(`<div class="hatching${phoenix ? ' phoenix-fallback' : ''}"><div class="hatch-egg">${A.egg(e.marked, undefined, true)}</div><p class="muted">カタカタ……</p></div>`);
     const hatching = $('#sheetBody .hatching');
     setTimeout(() => { if (hatching.isConnected) sfx(phoenix ? 'phoenixCharge' : 'crack'); }, 500);
     setTimeout(() => { if (hatching.isConnected) sfx(phoenix ? 'phoenixWings' : 'crack'); }, 1050);
@@ -1732,6 +1837,7 @@
           <li>和の石庭・雨の温室・珊瑚の海辺・レンガのロフト・白樺の森の背景・床・枠と、追加ケージの背景・床：ユーザーの依頼によりOpenAIの画像生成で作成</li>
           <li>品評会の1位トロフィー3種類・追加の記念品3種類：ユーザーの依頼によりOpenAIの画像生成で作成</li>
           <li>3D表示：three.js（MIT License）</li>
+          <li>セーブの圧縮：fflate 0.8.2（MIT License、© 2023 Arjun Barrett）</li>
         </ul>
         <button class="act" data-action="closeSheet">とじる</button>`);
     },
@@ -1846,7 +1952,7 @@
       const opp = S.geckos.filter(x => x.sex !== g.sex);
       const ok = opp.filter(x => !pairBlock(x, now));
       const ng = opp.filter(x => pairBlock(x, now));
-      const rows = ok.map(p => {
+      const pairRow = p => {
         const mom = g.sex === 'F' ? g : p, dad = g.sex === 'F' ? p : g;
         const fc = G.forecast(mom, dad);
         return `<div class="pair-card">
@@ -1861,11 +1967,12 @@
           </div>
           <button class="act primary" data-action="pair" data-id="${p.id}">${esc(p.name)}とペアリング</button>
         </div>`;
-      }).join('');
+      };
       openSheet(`<h3 class="sheet-title">${esc(g.name)}のお相手をえらぶ</h3><button class="act ghost wide" data-action="pairPlanner" data-mode="target">生まれる子から探す</button>
-        ${rows || `<p class="notice">いまペアリングできる${g.sex === 'F' ? 'オス' : 'メス'}がいません。</p>`}
+        ${ok.length ? '<div class="list" id="pairChoices"></div>' : `<p class="notice">いまペアリングできる${g.sex === 'F' ? 'オス' : 'メス'}がいません。</p>`}
         ${ng.length ? `<div class="muted small">${ng.map(x => `${esc(x.name)}：${pairBlock(x, now)}`).join('<br>')}</div>` : ''}
         ${!opp.length ? `<p class="muted small">ショップで${g.sex === 'F' ? 'オス' : 'メス'}をおむかえするか、卵をかえしてみよう。</p>` : ''}`);
+      if (ok.length) fillList($('#pairChoices'), ok, pairRow, 0, 20);
     },
     pair(t) {
       const g = selected();
@@ -1989,22 +2096,69 @@
       const lv = lvOf(t.dataset.lv), day = todayKey();
       if (!lv) return;
       const th = themeOf(lv, day);
-      // 出られる子を★の多い順に上へ。まだ出られないベビー、今日もう出場した子の順に下へ
-      const rows = S.geckos.map(g => {
-        const why = lv === CHAMP ? (stageOf(g) === 'baby' ? 'ベビーはまだ出られません' : '') : showBlock(g, day);
-        return { g, why, sc: showScore(g, th, day), group: !why ? 0 : g.showDay === day ? 2 : 1 };
-      }).sort((a, b) => a.group - b.group || b.sc.base - a.sc.base);
-      const list = rows.map(({ g, why, sc }) => {
-        return `<button class="row" data-action="showEnter" data-lv="${t.dataset.lv}" data-id="${g.id}" ${why ? 'disabled' : ''}>
-          <span class="row-art">${A.swatch(g)}</span>
-          <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}${why ? ' ・ ' + why : ''}</small></span>
-          <span class="row-side show-stars" aria-label="部門の評価">${why ? '' : stars(sc.base)}</span></button>`;
-      }).join('');
+      const rows = showRows(lv, th, day), counts = new Map();
+      if (lv !== CHAMP) for (const row of rows) {
+        if (!row.why) counts.set(row.stars, (counts.get(row.stars) || 0) + 1);
+      }
+      const groups = [...counts].filter(([, n]) => n >= 2).map(([n, count]) =>
+        `<button class="show-group" data-action="showConfirm" data-lv="${lv.id}" data-stars="${n}" data-day="${day}">
+          <span class="show-stars" aria-label="星${n}つ">${starText(n)}</span><b>${count}匹</b><span>確認へ ›</span></button>`).join('');
       openSheet(`<p class="eyebrow">${lv.mark} ・ ${lv.name}</p>
         <h3 class="sheet-title">${th.name}にエントリー</h3>
         <p class="muted small">審査のポイント：${th.point}。★はこの部門での見た目の評価です。</p>
-        <div class="list">${list}</div>
+        ${groups ? `<h4 class="h3">同じ星の子をまとめて出品</h4><div class="show-groups">${groups}</div><h4 class="h3">1匹ずつ出品</h4>` : ''}
+        <div class="list" id="showList"></div>
         <button class="act" data-action="closeSheet">やめる</button>`);
+      fillList($('#showList'), rows, ({ g, why, stars }) =>
+        `<button class="row" data-action="showEnter" data-lv="${esc(t.dataset.lv)}" data-id="${esc(g.id)}" ${why ? 'disabled' : ''}>
+          <span class="row-art">${A.swatch(g)}</span>
+          <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}${why ? ' ・ ' + why : ''}</small></span>
+          <span class="row-side show-stars" aria-label="部門の評価">${why ? '' : starText(stars)}</span></button>`);
+    },
+    showConfirm(t) {
+      const index = SHOW_LEVELS.findIndex(lv => lv.id === t.dataset.lv);
+      const lv = SHOW_LEVELS[index], day = todayKey(), n = Number(t.dataset.stars);
+      if (!lv || day !== t.dataset.day) { closeSheet(); renderView(); return; }
+      const th = themeOf(lv, day);
+      const group = showRows(lv, th, day).filter(row => !row.why && row.stars === n);
+      if (group.length < 2) { ACTIONS.showMenu({ dataset: { lv: index } }); return; }
+      openSheet(`<p class="eyebrow">${lv.name} ・ ${th.name}</p>
+        <h3 class="sheet-title">まとめて出品しますか？</h3>
+        <div class="show-summary"><span class="show-stars">${starText(n)}</span><b>${group.length}匹</b></div>
+        <p class="small">1匹ずつ審査します。この子たちは今日、ほかの品評会には出られません。</p>
+        <div class="actions"><button class="act" data-action="showMenu" data-lv="${index}">もどる</button>
+        <button class="act primary" data-action="showBatch">${group.length}匹を出品する</button></div>
+        <div class="list" id="showList"></div>`);
+      // 確認したIDをこの画面だけに持たせる。日付や対象が変わったときは確定しない。
+      $('#sheetBody [data-action=showBatch]').entry = { lv, th, day, n, ids: group.map(row => row.g.id) };
+      fillList($('#showList'), group, ({ g }) => `<div class="row static">
+        ${A.swatch(g)}<span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small></span></div>`, 0, 20);
+    },
+    showBatch(t) {
+      if (!t.isConnected || !t.entry || t.disabled) return;
+      t.disabled = true;
+      const { lv, th, day, n, ids } = t.entry;
+      const byId = new Map(S.geckos.map(g => [g.id, g]));
+      const group = ids.map(id => byId.get(id));
+      if (day !== todayKey() || new Set(ids).size !== ids.length || group.some(g => !g || showBlock(g, day) || showStars(showScore(g, th, day).base) !== n)) {
+        closeSheet(); renderView(); toast('出品できる子が変わりました。もう一度えらんでください'); return;
+      }
+      const ranks = [0, 0, 0, 0, 0, 0];
+      let total = 0;
+      const results = group.map(g => {
+        const { rank, coins, me } = judgeShow(g, lv, th, day);
+        ranks[rank]++; total += coins;
+        return { name: g.name, rank, coins, score: me.total };
+      });
+      save(); renderView(); sfx(ranks[1] ? 'hatch' : 'coin');
+      openSheet(`<p class="eyebrow">${lv.name} ・ ${th.name}</p>
+        <h3 class="sheet-title">${group.length}匹の審査結果</h3>
+        <div class="show-summary"><span class="show-stars">${starText(n)}</span><b>合計 ${total} コイン</b></div>
+        <div class="show-rec">${ranks.slice(1).map((count, i) => `<div><small>${i + 1}位</small><b>${count}匹</b></div>`).join('')}</div>
+        <button class="act primary" data-action="closeSheet">とじる</button>
+        <div class="list" id="showList"></div>`);
+      fillList($('#showList'), results, r => `<div class="row static"><b>${r.rank}位</b>
+        <span class="row-main">${esc(r.name)} ・ ${r.score}点</span><span class="row-side price">${r.coins}</span></div>`, 0, 20);
     },
     showEnter(t) {
       const lv = lvOf(t.dataset.lv), day = todayKey();
@@ -2012,24 +2166,9 @@
       const th = themeOf(lv, day), champ = lv === CHAMP;
       const g = S.geckos.find(x => x.id === t.dataset.id);
       if (!g || (champ ? stageOf(g) === 'baby' : showBlock(g, day))) return;
-      if (champ) { const E = expoState(Date.now()), info = expoInfo(Date.now()); if (!E || !info || !info.open || E.champ) return; E.champ = true; }
-      else g.showDay = day;
-      const me = showScore(g, th, day);
-      // ライバルは、大会の格に合わせた点数
-      const r = prngApp(strHash(day + lv.id + g.id + 'rivals'));
-      const rivals = [0, 1, 2, 3].map(() => {
-        const z = (r() + r() + r() - 1.5) * 2;
-        return { name: `${RIVALS[Math.floor(r() * RIVALS.length)]}の「${RNAMES[Math.floor(r() * RNAMES.length)]}」`, total: Math.round(lv.mean + z * 6) };
-      });
-      const all = rivals.concat([{ name: g.name, total: me.total, me: true }]).sort((a, b) => b.total - a.total || (a.me ? -1 : 1));
-      const rank = all.findIndex(x => x.me) + 1;
-      const coins = rank === 1 ? lv.reward : rank === 2 ? Math.round(lv.reward * (champ ? 0.4 : 0.3)) : rank === 3 ? (champ ? 30 : 5) : 0;
-      S.coins += coins;
-      if (rank === 1) { S.showRec = S.showRec || {}; S.showRec[lv.id] = (S.showRec[lv.id] || 0) + 1; memo(g, `${lv.name}の${th.name}で優勝した！`, true); }
-      if (champ && rank <= 3) { const d0 = new Date(); S.trophies = (S.trophies || []).concat([{ rank, name: g.name, theme: th.name, date: `${d0.getMonth() + 1}/${d0.getDate()}` }]); }
-      else if (rank <= 3) memo(g, `${lv.name}の${th.name}で${rank}位になった`);
-      const d = new Date();
-      S.shows = (S.shows || []).concat([{ name: g.name, rank, score: me.total, lv: lv.name, theme: th.name, coins, date: `${d.getMonth() + 1}/${d.getDate()}` }]).slice(-30);
+      const result = judgeShow(g, lv, th, day);
+      if (!result) return;
+      const { rank, coins, all, me } = result;
       save();
       const comment = me.base >= 80 ? 'この部門の特徴がとてもよく出ています' : me.base >= 60 ? '部門の特徴がしっかり出ています' : me.base >= 40 ? '特徴はひかえめ。血統を重ねるともっと伸びそう' : 'この部門とは少し相性がよくないかも';
       const cond = me.cond >= 15 ? 'コンディションは最高です' : me.cond >= 9 ? 'コンディションも良好' : 'お世話をしてから出ると、もっと点が伸びます';
@@ -2449,10 +2588,20 @@
     const g = selected();
     $('#caseTools').hidden = !g || !!editing;
     syncObserveControls();
-    setHTML($('#geckoTabs'),
+    const tabs = $('#geckoTabs'), index = S.geckos.indexOf(g);
+    const start = S.geckos.length > 100 ? Math.max(0, index - 12) : 0;
+    const end = S.geckos.length > 100 ? index + 13 : S.geckos.length;
+    const more = '<button class="chip ghost" data-action="careMenu">… 一覧</button>';
+    setHTML(tabs,
       (S.geckos.length > 1 ? '<button class="chip ghost sort-chip" data-action="sortMenu" aria-label="ならびかえ">⇅ ならびかえ</button>' : '') +
-      S.geckos.map(x => `<button class="chip${x.id === S.selected ? ' on' : ''}" data-action="select" data-id="${x.id}" aria-pressed="${x.id === S.selected}">${A.swatch(x)}<span>${esc(x.name)}</span><span class="sex ${x.sex}">${sexMark(x)}</span>${needsCare(x) ? '<i class="dot" aria-label="お世話が必要"></i>' : ''}</button>`).join('') +
+      (start ? more : '') + S.geckos.slice(start, end).map(x => `<button class="chip${x.id === S.selected ? ' on' : ''}" data-action="select" data-id="${x.id}" aria-pressed="${x.id === S.selected}">${A.swatch(x)}<span>${esc(x.name)}</span><span class="sex ${x.sex}">${sexMark(x)}</span>${needsCare(x) ? '<i class="dot" aria-label="お世話が必要"></i>' : ''}</button>`).join('') +
+      (end < S.geckos.length ? more : '') +
       (S.geckos.length < S.cases ? `<span class="chip ghost">空きケース ${S.cases - S.geckos.length}</span>` : ''));
+    if (S.geckos.length > 100 && tabs._current !== g?.id + ':' + index) {
+      tabs._current = g?.id + ':' + index;
+      const active = $('.chip.on', tabs);
+      if (active) tabs.scrollLeft += active.getBoundingClientRect().left - tabs.getBoundingClientRect().left - (tabs.clientWidth - active.offsetWidth) / 2;
+    }
     sceneMount();
     if (!g) { setHTML($('#caseInfo'), ''); setHTML($('#tankName'), ''); return; }
     if (playSession) {
@@ -2549,13 +2698,17 @@
     const eggs = S.eggs.slice().sort((a, b) => a.hatchAt - b.hatchAt).map(e => {
       const ready = now >= e.hatchAt;
       const p = clamp((now - e.laidAt) / (e.hatchAt - e.laidAt) * 100);
-      return `<div class="egg-card${ready ? ' ready' : ''}">
-        <div class="egg-art">${A.egg(e.marked)}</div>
+      const seed = strHash(e.id);
+      return `<div class="egg-card${ready ? ' ready' : p > 80 ? ' soon' : ''}">
+        <div class="egg-nest" style="--delay:-${seed % 4700}ms;--lean:${seed % 13 - 6}deg">
+          <canvas width="320" height="192" aria-hidden="true" data-seed="${seed}"></canvas>
+          <div class="egg-art">${A.egg(e.marked, seed, ready)}</div>
+        </div>
         <div class="egg-meta">
           <b>${esc(e.mom)} × ${esc(e.dad)}</b>
           <small class="muted">${e.temp}℃ ・ 第${e.gen}世代</small>
           ${phoenixLineNote(e)}
-          ${ready ? `<button class="act primary sm" data-action="hatch" data-id="${e.id}">ふ化させる</button>`
+          ${ready ? `<small class="egg-call">もうすぐあえるよ！</small><button class="act primary sm" data-action="hatch" data-id="${e.id}">ふ化させる</button>`
             : `<span class="meter"><i style="--v:${p.toFixed(1)}%;--c:var(--accent)"></i></span><small class="muted">あと${fmtLeft(e.hatchAt - now)}</small><button class="act ghost sm" data-action="candle" data-id="${e.id}">ライトで見る</button>`}
         </div></div>`;
     }).join('');
@@ -2572,6 +2725,11 @@
       ${gravids.length ? `<div class="card soft">${gravids.map(g => `<div>♀ ${esc(g.name)} が抱卵中 ・ ${full ? 'インキュベーターが空くのを待っています' : `産卵まで あと${fmtLeft(g.gravid.layAt - now)}`}</div>`).join('')}</div>` : ''}
       ${eggs ? `<div class="egg-grid">${eggs}</div>` : `<div class="card empty"><div class="egg-art">${A.egg()}</div><p>まだ卵はありません。<br>アダルトのオスとメスを「ペアリング」してみよう。</p></div>`}
       ${S.eggs.some(e => now >= e.hatchAt) && S.geckos.length >= S.cases ? '<p class="notice">ケースがいっぱいです。ショップでケースを増やすか、里親に出してからふ化させよう。</p>' : ''}`);
+    for (const canvas of document.querySelectorAll('.egg-nest canvas:not([data-painted])')) {
+      const seed = Number(canvas.dataset.seed);
+      canvas.getContext('2d').drawImage(A.nestSurface(), seed % 192, seed % 320, 320, 192, 0, 0, 320, 192);
+      canvas.dataset.painted = '1';
+    }
   }
 
   let dexHTML = '', achievementsOpen = false;
@@ -2615,7 +2773,38 @@
     if (g.showDay === day) return '今日はもう出場しました';
     return '';
   }
-  const stars = v => '★★★★★☆☆☆☆☆'.slice(5 - Math.max(1, Math.min(5, Math.round(v / 20))), 10 - Math.max(1, Math.min(5, Math.round(v / 20))));
+  const showStars = base => clamp(Math.round(base / 20), 1, 5);
+  const starText = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  function showRows(lv, th, day) {
+    return S.geckos.map(g => {
+      const why = lv === CHAMP ? (stageOf(g) === 'baby' ? 'ベビーはまだ出られません' : '') : showBlock(g, day);
+      const base = showScore(g, th, day).base;
+      return { g, why, base, stars: showStars(base), group: !why ? 0 : g.showDay === day ? 2 : 1 };
+    }).sort((a, b) => a.group - b.group || b.base - a.base);
+  }
+  // 個別・まとめてのどちらでも同じ対戦相手、賞金、成績、アルバム記録を使う。
+  function judgeShow(g, lv, th, day) {
+    const champ = lv === CHAMP;
+    if (champ) { const E = expoState(Date.now()), info = expoInfo(Date.now()); if (!E || !info || !info.open || E.champ) return null; E.champ = true; }
+    else g.showDay = day;
+    const me = showScore(g, th, day);
+    // ライバルは、大会の格に合わせた点数
+    const r = prngApp(strHash(day + lv.id + g.id + 'rivals'));
+    const rivals = [0, 1, 2, 3].map(() => {
+      const z = (r() + r() + r() - 1.5) * 2;
+      return { name: `${RIVALS[Math.floor(r() * RIVALS.length)]}の「${RNAMES[Math.floor(r() * RNAMES.length)]}」`, total: Math.round(lv.mean + z * 6) };
+    });
+    const all = rivals.concat([{ name: g.name, total: me.total, me: true }]).sort((a, b) => b.total - a.total || (a.me ? -1 : 1));
+    const rank = all.findIndex(x => x.me) + 1;
+    const coins = rank === 1 ? lv.reward : rank === 2 ? Math.round(lv.reward * (champ ? 0.4 : 0.3)) : rank === 3 ? (champ ? 30 : 5) : 0;
+    S.coins += coins;
+    if (rank === 1) { S.showRec = S.showRec || {}; S.showRec[lv.id] = (S.showRec[lv.id] || 0) + 1; memo(g, `${lv.name}の${th.name}で優勝した！`, true); }
+    if (champ && rank <= 3) { const d0 = new Date(); S.trophies = (S.trophies || []).concat([{ rank, name: g.name, theme: th.name, date: `${d0.getMonth() + 1}/${d0.getDate()}` }]); }
+    else if (rank <= 3) memo(g, `${lv.name}の${th.name}で${rank}位になった`);
+    const d = new Date();
+    S.shows = (S.shows || []).concat([{ name: g.name, rank, score: me.total, lv: lv.name, theme: th.name, coins, date: `${d.getMonth() + 1}/${d.getDate()}` }]).slice(-30);
+    return { rank, coins, all, me };
+  }
   function showPage() {
     const day = todayKey();
     const rec = S.showRec || {};
@@ -2748,8 +2937,10 @@
     const dtab = S.dexTab || 'dex';
     const dtabs = `<div class="shop-tabs three" role="tablist">${[['dex', '図鑑'], ['show', '品評会'], ['rec', '実績']].map(([k, n]) => `<button role="tab" aria-selected="${dtab === k}" class="${dtab === k ? 'on' : ''}" data-action="dexTab" data-tab="${k}">${n}${k === 'rec' ? achBadge() : ''}</button>`).join('')}</div>`;
     if (dtab === 'rec') {
-      const html = `<h2 class="h2">実績・アルバム</h2>${dtabs}${albumList()}<details class="achievement-fold" id="achievementFold" ${achievementsOpen ? 'open' : ''}><summary>実績 ${achBadge()}<small class="muted"><span class="fold-closed">押して見る</span><span class="fold-open">押して閉じる</span></small></summary>${achSection()}</details>${achievementSection()}${learnSection()}`;
+      const albums = Object.entries(S.albums || {}), page = $('#albumRows')?.dataset.page;
+      const html = `<h2 class="h2">実績・アルバム</h2>${dtabs}${albums.length ? `<h3 class="h3">思い出アルバム <small class="muted">${albums.length}匹</small></h3><div class="decor-inv" id="albumRows"></div>` : ''}<details class="achievement-fold" id="achievementFold" ${achievementsOpen ? 'open' : ''}><summary>実績 ${achBadge()}<small class="muted"><span class="fold-closed">押して見る</span><span class="fold-open">押して閉じる</span></small></summary>${achSection()}</details>${achievementSection()}${learnSection()}`;
       if (html !== dexHTML) { setHTML($('#view-dex'), html); dexHTML = html; }
+      if (albums.length) albumList(albums, page);
       return;
     }
     if (dtab === 'show') {
@@ -3037,15 +3228,17 @@
     if (g.shedUntil || g.stuckShed) tags.push(['shed', g.stuckShed ? '皮がのこっている' : '脱皮中']);
     return tags;
   }
-  function careRows() {
+  function careRows(page = 0) {
+    const favorites = new Set(S.favorites);
     const query = nameKey(careQuery);
     const rows = S.geckos.map(g => ({ g, tags: careTags(g) })).filter(({ g, tags }) =>
       (!query || nameKey(g.name + ' ' + nameOf(g)).includes(query)) &&
-      (careFilter === 'all' || careFilter === 'favorite' && S.favorites.includes(g.id) || careFilter === 'need' && tags.length || tags.some(([key]) => key === careFilter)));
+      (careFilter === 'all' || careFilter === 'favorite' && favorites.has(g.id) || careFilter === 'need' && tags.length || tags.some(([key]) => key === careFilter)));
     $('#careCount').textContent = `${rows.length} / ${S.geckos.length}匹`;
-    $('#careRows').innerHTML = rows.map(({ g, tags }) => `<div class="care-person">
+    if (!rows.length) { setHTML($('#careRows'), '<p class="notice">当てはまる子はいません。</p>'); return; }
+    fillList($('#careRows'), rows, ({ g, tags }) => `<div class="care-person">
       <button class="care-person-main" data-action="careSelect" data-id="${esc(g.id)}">${A.swatch(g)}<span><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}</small><small>おなか ${Math.round(g.hunger)} ・ きれい ${Math.round(g.clean)} ・ ${weightOf(g)}g</small><span class="tags">${tags.length ? tags.map(([, n]) => `<span class="tag warn">${n}</span>`).join('') : '<span class="tag good">のんびり見守ろう</span>'}</span></span><span aria-hidden="true">›</span></button>
-      <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${S.favorites.includes(g.id)}">${S.favorites.includes(g.id) ? '★' : '☆'}</button></div>`).join('') || '<p class="notice">当てはまる子はいません。</p>';
+      <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${favorites.has(g.id)}">${favorites.has(g.id) ? '★' : '☆'}</button></div>`, page);
   }
   function careMenu() {
     ACTIVITIES.normalize(S);
@@ -3169,8 +3362,8 @@
       else if (tank._st.act?.type !== 'phoenix') toast('お世話を終え、広いところに出てから、もう一度押してね');
     },
     careFilter(t) { if (!CARE_FILTERS.some(([k]) => k === t.dataset.filter)) return; careFilter = t.dataset.filter; for (const b of document.querySelectorAll('[data-action=careFilter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === careFilter)); careRows(); },
-    favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); saveNow(); careRows(); },
-    careSelect(t) { if (!S.geckos.some(g => g.id === t.dataset.id)) return; finishWalk(true); if (editing) setEditing(null); S.selected = t.dataset.id; closeSheet(); switchView('case'); saveNow(); },
+    favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); saveNow(true); careRows($('#careRows').dataset.page); },
+    careSelect(t) { if (!S.geckos.some(g => g.id === t.dataset.id)) return; finishWalk(true); if (editing) setEditing(null); S.selected = t.dataset.id; closeSheet(); switchView('case'); saveNow(true); },
     goalSave() { saveBreedingGoal(pairPlan.target, pairPlan.mode === 'parents' ? pairPlan.mom : '', pairPlan.mode === 'parents' ? pairPlan.dad : ''); },
     dexGoal(t) { saveBreedingGoal(t.dataset.target); },
     breedingGoals: breedingGoalsMenu,
@@ -3628,11 +3821,13 @@
     const grandparents = [['父方の祖父', f.dad && all[f.dad.parents.dad]], ['父方の祖母', f.dad && all[f.dad.parents.mom]], ['母方の祖父', f.mom && all[f.mom.parents.dad]], ['母方の祖母', f.mom && all[f.mom.parents.mom]]];
     openSheet(`<div class="lineage"><p class="eyebrow">家系図</p><h3 class="sheet-title">${esc(f.g.name)}の家族</h3><p class="muted small">名前を押すと、その子の親・子・孫を見られます。</p>
       <div class="lineage-grid">${familyCard(f.dad, '父 ♂')}${familyCard(f.mom, '母 ♀')}</div><div class="lineage-join" aria-hidden="true">↓</div>${familyCard(f.g, 'いま見ている子', true)}
-      <h4 class="h4">子 ${f.children.length}匹</h4>${f.children.length ? `<div class="lineage-grid">${f.children.map(x => familyCard(x, '子')).join('')}</div>` : '<p class="muted small">子の記録はまだありません。</p>'}
-      <h4 class="h4">孫 ${f.grandchildren.length}匹</h4>${f.grandchildren.length ? `<div class="lineage-grid">${f.grandchildren.map(x => familyCard(x, '孫')).join('')}</div>` : '<p class="muted small">孫の記録はまだありません。</p>'}
+      <h4 class="h4">子 ${f.children.length}匹</h4>${f.children.length ? '<div class="lineage-grid" id="familyChildren"></div>' : '<p class="muted small">子の記録はまだありません。</p>'}
+      <h4 class="h4">孫 ${f.grandchildren.length}匹</h4>${f.grandchildren.length ? '<div class="lineage-grid" id="familyGrandchildren"></div>' : '<p class="muted small">孫の記録はまだありません。</p>'}
       <details class="lineage-ancestors"><summary>祖父母も見る</summary><div class="lineage-grid">${grandparents.map(([label, x]) => familyCard(x, label)).join('')}</div></details>
       <p class="muted small">記録が残っている家族を表示しています。里親に出した子の家系も残ります。</p>
       <div class="actions">${selected() && selected().id !== id ? `<button class="act" data-action="family" data-id="${selected().id}">育てている子に戻る</button>` : ''}<button class="act primary" data-action="closeSheet">とじる</button></div></div>`);
+    if (f.children.length) fillList($('#familyChildren'), f.children, x => familyCard(x, '子'), 0, 48);
+    if (f.grandchildren.length) fillList($('#familyGrandchildren'), f.grandchildren, x => familyCard(x, '孫'), 0, 48);
     save();
   };
   function speedShop() {
@@ -3847,11 +4042,10 @@
         </li>`;
       }).join('')}</ol>`);
   }
-  function albumList() {
-    const all = Object.entries(S.albums || {});
-    if (!all.length) return '';
-    return `<h3 class="h3">思い出アルバム <small class="muted">${all.length}匹</small></h3>
-      <div class="decor-inv">${all.map(([id, a]) => `<button class="chip" data-action="album" data-id="${id}">${esc(a.name)} <span class="sex ${a.sex}">${a.sex === 'M' ? '♂' : '♀'}</span>${S.geckos.some(g => g.id === id) ? '' : ' <small class="muted">旅立ち</small>'}</button>`).join('')}</div>`;
+  function albumList(albums, page) {
+    const live = new Set(S.geckos.map(g => g.id));
+    fillList($('#albumRows'), albums, ([id, a]) =>
+      `<button class="chip" data-action="album" data-id="${esc(id)}">${esc(a.name)} <span class="sex ${a.sex}">${a.sex === 'M' ? '♂' : '♀'}</span>${live.has(id) ? '' : ' <small class="muted">旅立ち</small>'}</button>`, page);
   }
   Object.assign(ACTIONS, {
     album(t) { openAlbum(t.dataset.id || S.selected); },
@@ -3898,13 +4092,13 @@
       const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
       out = new Uint8Array(await new Response(cs).arrayBuffer());
     }
-    let bin = ''; for (let i = 0; i < out.length; i += 8192) bin += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
-    return { b64: btoa(bin), gz: !!window.CompressionStream };
+    return { b64: toBase64(out), gz: !!window.CompressionStream };
   }
   async function ungzipB64(b64, gz) {
     while (b64.length % 4) b64 += '=';
     const bin = atob(b64), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
     if (!gz) return new TextDecoder().decode(bytes);
+    if (!window.DecompressionStream) return new TextDecoder().decode(fflate.gunzipSync(bytes));
     const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return new TextDecoder().decode(await new Response(ds).arrayBuffer());
   }
@@ -4023,7 +4217,7 @@
       if (!obj) return;
       try {
         // この画面の保存を止めてから置きかえる（閉じるときの自動保存で、戻したデータが上書きされないように）
-        saveLocked = true;
+        saveLocked = true; saveRevision++;
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
         // 写真を先に戻してから、本体を置きかえる（途中で失敗したら、いまのデータは変えない）
         const old = Object.keys(localStorage).filter(k => k.startsWith('leopa-photo-'));
@@ -4032,7 +4226,7 @@
         try {
           old.forEach(k => localStorage.removeItem(k));
           for (const [pid, data] of Object.entries(obj.photos || {})) localStorage.setItem(PHOTO_KEY(pid), data);
-          localStorage.setItem(SAVE_KEY, JSON.stringify(obj.save));
+          storeState(JSON.stringify(obj.save));
         } catch (e) {
           Object.keys(localStorage).filter(k => k.startsWith('leopa-photo-')).forEach(k => localStorage.removeItem(k));
           for (const [k, v] of Object.entries(keep)) { try { localStorage.setItem(k, v); } catch (err) { /* noop */ } }
@@ -4226,7 +4420,7 @@
   let geckoSortKey = 'weight', geckoSortAsc = false, geckoSortNotice = '';
   const currentGeckoSort = () => GECKO_SORTS.find(s => s.id === geckoSortKey) || GECKO_SORTS[0];
   const sortText = text => window.LKids && LKids.on ? LKids.conv(text) : text;
-  function renderGeckoSort(scrollTop) {
+  function renderGeckoSort(scrollTop, page = 0) {
     const spec = currentGeckoSort(), numeric = g => { const n = Number(spec.value(g)); return Number.isFinite(n) ? n : 0; };
     openSheet(`<h3 class="sheet-title">レオパのならびかえ</h3>
       <div class="sort-controls">
@@ -4237,12 +4431,13 @@
       <p class="muted small">並べた順番は保存されます。▲▼で1匹ずつ調整もできます。</p>
       ${['tang', ...G.POLY.map(p => p.key)].includes(spec.id) ? '<p class="muted small">色や模様は、特徴の数値で比べます。モルフによって見え方は異なります。</p>' : ''}
       ${geckoSortNotice ? `<p class="notice small" role="status">${esc(geckoSortNotice)}</p>` : ''}
-      <div class="list sort-list">${S.geckos.map((g, i) => `<div class="row static" data-gecko-id="${esc(g.id)}">
+      <div class="list sort-list"></div>
+      <button class="act primary wide" data-action="closeSheet">できた</button>`, { focus: scrollTop === undefined });
+    fillList($('.sort-list'), S.geckos, (g, i) => `<div class="row static" data-gecko-id="${esc(g.id)}">
         <span class="row-art">${A.swatch(g)}</span>
         <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}</small><small>${esc(spec.label)}：${esc(spec.format ? spec.format(g) : numeric(g) + (spec.unit || ''))}</small></span>
         <span class="sort-btns"><button class="act sm" data-action="sortMove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="act sm" data-action="sortMove" data-i="${i}" data-d="1" ${i === S.geckos.length - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></span>
-      </div>`).join('')}</div>
-      <button class="act primary wide" data-action="closeSheet">できた</button>`, { focus: scrollTop === undefined });
+      </div>`, page);
     if (scrollTop !== undefined) $('#sheetBody').scrollTop = scrollTop;
   }
   document.addEventListener('change', ev => {
@@ -4255,15 +4450,16 @@
     sortApply() {
       if (otherSavedNewer()) { reloadForNewer(); return; }
       const spec = currentGeckoSort(), direction = geckoSortAsc ? 1 : -1;
+      const collator = new Intl.Collator('ja', { numeric: true });
       const rows = S.geckos.map((g, i) => ({ g, i, value: spec.value(g) }));
       rows.sort((a, b) => {
         const numeric = v => Number.isFinite(Number(v)) ? Number(v) : 0;
-        const diff = spec.id === 'name' ? String(a.value).localeCompare(String(b.value), 'ja', { numeric: true }) : numeric(a.value) - numeric(b.value);
+        const diff = spec.id === 'name' ? collator.compare(a.value, b.value) : numeric(a.value) - numeric(b.value);
         return diff * direction || a.i - b.i;
       });
       S.geckos.splice(0, S.geckos.length, ...rows.map(r => r.g));
       geckoSortNotice = `${spec.label}・${geckoSortAsc ? spec.low : spec.high}に並べました。`;
-      saveNow(); renderView(); renderGeckoSort(0);
+      saveNow(true); renderView(); renderGeckoSort(0);
     },
     sortMove(t) {
       const i = Number(t.dataset.i), d = Number(t.dataset.d), j = i + d;
@@ -4271,7 +4467,7 @@
       if (otherSavedNewer()) { reloadForNewer(); return; }
       const top = $('#sheetBody').scrollTop;
       [S.geckos[i], S.geckos[j]] = [S.geckos[j], S.geckos[i]];
-      geckoSortNotice = ''; saveNow(); renderView(); renderGeckoSort(top);
+      geckoSortNotice = ''; saveNow(true); renderView(); renderGeckoSort(Math.floor(i / 100) === Math.floor(j / 100) ? top : 0, Math.floor(j / 100));
     },
     camera() { const g = selected(); if (!g || !tank) return; cameraSheet(g); },
     camCancel() { camClose(); if (tank) tank.setClose(!!window._camWasClose); },
@@ -4796,7 +4992,8 @@
     checkAch();
     renderView();
     // 裏に回っている画面は保存しない（前に出ている画面のデータを古いデータで上書きしないように）
-    if (!document.hidden) save();
+    // 大所帯の時間経過だけの保存は毎分。操作後・画面を離れるときは従来どおり保存。
+    if (!document.hidden && (S.geckos.length <= 500 || now - lastStamp >= MIN || now < lastStamp)) save();
   }
 
   // ======================================================
@@ -5093,14 +5290,15 @@
         const on = new Set(E.booth.filter(b => !b.result).map(b => b.id));
         openSheet(`<p class="eyebrow">わたしのブース（${on.size} / ${BOOTH_MAX}匹）</p><h3 class="sheet-title">ショーに出す子をえらぶ</h3>
           <p class="muted small">出した子は、ショーのあいだに売れると新しいおうちへ旅立ちます。売れなかったら帰ってきます。</p>
-          <div class="list">${S.geckos.map(g => {
+          <div class="list" id="boothList"></div>
+          <button class="act" data-action="closeSheet">とじる</button>`);
+        fillList($('#boothList'), S.geckos, g => {
             const why = g.gravid ? '抱卵中' : stageOf(g) === 'baby' ? 'ベビーはまだ出せません' : '';
             return `<button class="row${on.has(g.id) ? ' on' : ''}" data-action="boothToggle" data-id="${g.id}" ${why ? 'disabled' : ''}>
               <span class="row-art">${A.swatch(g)}</span>
               <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}${why ? ' ・ ' + why : ` ・ 売れたら 約${boothValue(g)}コイン`}</small></span>
               <span class="row-side">${on.has(g.id) ? '<span class="pill good">出す</span>' : ''}</span></button>`;
-          }).join('')}</div>
-          <button class="act" data-action="closeSheet">とじる</button>`);
+          });
       });
     },
     boothToggle(t) {

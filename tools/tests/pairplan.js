@@ -199,11 +199,11 @@ fs.mkdirSync(OUT, { recursive: true });
   assert.doesNotMatch(await advice.textContent(), /次に近づけたい/);
   await p.locator('#sheetBody [data-action=closeSheet]').last().click();
 
-  // 500匹でも画面を先に出し、モルフを切り替えると前の検索結果が混じらない。
+  // 2500匹でも画面を先に出し、モルフを切り替えると前の検索結果が混じらない。
   await p.locator('[data-view=eggs]').click();
   const firstPaintMs = await p.evaluate(() => {
-   const S = __leopaState(), base = S.geckos[0]; S.cases = 500;
-   S.geckos = Array.from({ length: 500 }, (_, i) => ({ ...structuredClone(base), id: 'large-' + i, name: 'レオパ' + i,
+   const S = __leopaState(), base = S.geckos[0]; S.cases = 2500;
+   S.geckos = Array.from({ length: 2500 }, (_, i) => ({ ...structuredClone(base), id: 'large-' + i, name: 'レオパ' + i,
     sex: i % 2 ? 'M' : 'F', growth: 180, genes: LeopaGenetics.normGenes({ snow: i % 3, alb: (i >> 1) % 3 }),
     tang: 45 + i % 56, poly: { ...base.poly, spots: i % 64, head: (i * 7) % 65, carrot: (i * 13) % 101 } }));
    S.selected = S.geckos[0].id;
@@ -221,7 +221,7 @@ fs.mkdirSync(OUT, { recursive: true });
     if (!document.querySelector('#pairResults [role=status]')) throw new Error('検索中に結果を待って画面が止まる');
    }
   });
-  await p.locator('#pairResults').getByText('候補 62500組', { exact: true }).waitFor();
+  await p.locator('#pairResults').getByText('候補 1562500組', { exact: true }).waitFor();
   assert.equal(await p.locator('.pair-candidates .pair-card').count(), 6);
   assert.match(await p.locator('.pair-candidates .pair-chance').first().textContent(), /タンジェリンの予想/);
   await p.locator('[data-action=pairPlanMore]').click();
@@ -231,6 +231,6 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.locator('#pairResults').getByText('候補 0組', { exact: true }).waitFor();
   assert.match(await p.locator('.pair-advice').textContent(), /エクリプス・ブリザードの遺伝子を持つ/);
   assert.deepEqual(errors, []);
-  console.log('逆引き・交配・保存・達成済みと未達の比較・0.1%で絞り込み・繁殖可能なペアのおすすめ・孵化・ひらがな・500匹62500組・切り替え・再表示 OK ' + JSON.stringify({ approximateMs, firstPaintMs })); console.log('[]');
+  console.log('逆引き・交配・保存・達成済みと未達の比較・0.1%で絞り込み・繁殖可能なペアのおすすめ・孵化・ひらがな・2500匹1562500組・切り替え・再表示 OK ' + JSON.stringify({ approximateMs, firstPaintMs })); console.log('[]');
  } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -6007,6 +6007,115 @@
 
 
   // ======================================================
+  // ひびと上下の切り口に同じ緯度を使う。UVも1枚につなぎ、開くまで継ぎ目を見せない。
+  function hatchShell(look, phoenix) {
+    const random = prng(look.eggSeed ?? look.seed), segments = 80, rings = 24;
+    const tau = Math.PI * 2, width = 512, height = 256;
+    const seam = Array.from({ length: segments }, (_, i) =>
+      1.21 + .045 * Math.sin(i * tau / segments * 4) + .05 * Math.sin(i * tau / segments * 15) + (random() - .5) * .115);
+    seam.push(seam[0]);
+    function section(cap) {
+      // どちらの端にも三角形を作る（球の両極用の省略を避ける）。
+      const geo = new T.SphereGeometry(1, segments, rings, 0, tau, .01, Math.PI - .02);
+      const { position, normal, uv } = geo.attributes;
+      for (let i = 0; i <= segments; i++) {
+        const a = tau * i / segments;
+        for (let j = 0; j <= rings; j++) {
+          const k = j * (segments + 1) + i;
+          const b = cap ? seam[i] * j / rings : lerp(seam[i], Math.PI, j / rings);
+          const y = Math.cos(b), x = -Math.cos(a) * Math.sin(b), z = Math.sin(a) * Math.sin(b);
+          const radius = 1 - .085 * y + .009 * Math.sin(7 * a + b) * Math.sin(b);
+          position.setXYZ(k, x * radius, y, z * radius);
+          normal.setXYZ(k, x, y + .085 * (1 - y * y), z);
+          uv.setXY(k, i / segments, 1 - b / Math.PI);
+        }
+      }
+      return geo;
+    }
+    const make = () => {
+      const c = document.createElement('canvas'); c.width = width; c.height = height;
+      return c.getContext('2d');
+    };
+    const skin = make(), relief = make(), paint = make(), fire = phoenix ? make() : null;
+    // マットな卵殻の細粒、くぼみの陰影、うっすら透けた黄み。動かない部分は一度だけ生成。
+    const pixels = skin.createImageData(width, height), grain = relief.createImageData(width, height);
+    for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+      const noise = (random() + random() - 1) * 26;
+      const light = noise + 3 * Math.sin(x * .23 + Math.sin(y * .26)) - Math.pow(y / height, 4) * 44;
+      pixels.data[i] = 248 + light; pixels.data[i + 1] = 236 + light; pixels.data[i + 2] = 212 + light;
+      grain.data[i] = grain.data[i + 1] = grain.data[i + 2] = 128 + noise * 4;
+      pixels.data[i + 3] = grain.data[i + 3] = 255;
+    }
+    skin.putImageData(pixels, 0, 0); relief.putImageData(grain, 0, 0);
+    for (let i = 0; i < 850; i++) {
+      skin.fillStyle = i % 2 ? '#9B663A38' : '#FFFBE97B';
+      skin.beginPath(); skin.arc(random() * width, random() * height, .25 + random() * 1.35, 0, tau); skin.fill();
+    }
+    if (look.marked) {
+      skin.lineCap = 'round'; skin.strokeStyle = '#61574f'; skin.lineWidth = 2.8;
+      skin.stroke(new Path2D('M115 57Q128 55 141 57M128 49L127 65'));
+    }
+    const color = new T.CanvasTexture(paint.canvas), bump = new T.CanvasTexture(relief.canvas);
+    color.encoding = T.sRGBEncoding;
+    const heat = fire && new T.CanvasTexture(fire.canvas);
+    if (heat) heat.encoding = T.sRGBEncoding;
+    const material = () => new T.MeshStandardMaterial({
+      map: color, bumpMap: bump, bumpScale: .0065, roughness: .74, envMapIntensity: .48, transparent: true,
+      ...(heat ? { emissive: '#ffffff', emissiveMap: heat, emissiveIntensity: .85 } : {}),
+    });
+    const top = new T.Mesh(section(true), material()), bot = new T.Mesh(section(false), material());
+    const egg = new T.Group();
+    for (const m of [top, bot]) {
+      m.castShadow = true; egg.add(m);
+      const lining = new T.Mesh(m.geometry, new T.MeshStandardMaterial({
+        color: '#c7a984', side: T.BackSide, roughness: .9, envMapIntensity: .3, transparent: true,
+      }));
+      lining.renderOrder = -1;
+      m.add(lining);
+    }
+    egg.scale.set(.56, .76, .56); egg.position.y = .734;
+    const branches = [13, 18, 21, 26, 30, 37, 6].map((i, j) => {
+      let x = width * i / segments, y = height * seam[i] / Math.PI;
+      const path = new Path2D();
+      path.moveTo(x, y);
+      for (let k = 0; k < 4 + j % 3; k++) {
+        x += (random() - .5) * 19; y += (i % 2 ? -1 : 1) * (3 + random() * 6);
+        path.lineTo(x, y);
+      }
+      return { path, at: Math.abs(i - 20) + 1 };
+    });
+    let drawn = -1;
+    function crack(progress) {
+      const n = Math.floor(progress * segments / 2);
+      if (drawn === n) return;
+      drawn = n;
+      paint.drawImage(skin.canvas, 0, 0);
+      if (fire) { fire.fillStyle = '#000'; fire.fillRect(0, 0, width, height); }
+      const line = new Path2D();
+      // 前面の中央から左右に伸ばし、UVの端をまたぐ部分は反対側に続ける。
+      for (const offset of [0, segments]) {
+        const left = Math.max(0, segments / 4 - n + offset), right = Math.min(segments, segments / 4 + n + offset);
+        for (let i = left; i <= right; i++) {
+          const x = width * i / segments, y = height * seam[i] / Math.PI;
+          if (i === left) line.moveTo(x, y); else line.lineTo(x, y);
+        }
+      }
+      for (const b of branches) if (n >= b.at) line.addPath(b.path);
+      const stroke = (ctx, tint, size) => {
+        ctx.lineJoin = ctx.lineCap = 'round'; ctx.lineWidth = size; ctx.strokeStyle = tint; ctx.stroke(line);
+      };
+      stroke(paint, '#fff9d8', 3.6);
+      stroke(paint, phoenix ? '#852913' : '#624432', 1.2 + progress * 1.4);
+      if (fire) {
+        stroke(fire, '#62100a', 11); stroke(fire, '#ff551a', 4.5); stroke(fire, '#ffe7ae', 1.8);
+        heat.needsUpdate = true;
+      }
+      color.needsUpdate = true;
+    }
+    crack(0);
+    return { egg, top, bot, crack, dispose() { color.dispose(); bump.dispose(); heat?.dispose(); } };
+  }
+
   // ふ化の演出：卵がカタカタ → ひび → 殻が割れて、ベビーが顔を出す（約6秒、タップで飛ばせる）
   // ======================================================
   function hatchScene(container, look, onEvent) {
@@ -6018,13 +6127,18 @@
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.shadowMap.enabled = !!special;
+    renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
     const scene = new T.Scene();
     scene.environment = makeEnvironment(renderer);
-    const key1 = new T.DirectionalLight('#FFF4E6', 1.1);
-    key1.position.set(-2, 6, 4);
+    const key1 = new T.DirectionalLight('#FFF4E6', 1.45);
+    key1.position.set(-4, 5, 2.6);
+    key1.shadow.normalBias = .016;
+    key1.shadow.bias = -.0003;
+    const rim = new T.DirectionalLight('#FFD696', 1.15);
+    rim.position.set(2, 3, -3);
+    scene.add(rim);
     key1.castShadow = true;
     key1.shadow.mapSize.set(1024, 1024);
     Object.assign(key1.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 15 });
@@ -6033,62 +6147,36 @@
     const magic = special && !phoenix && !reducedMotion() ? hatchMagic(scene, special) : null;
     const fire = fullFire ? Phoenix.create(scene) : null;
     // 床はインキュベーターの中の、しめった土（下にかくれた体は見えない）
-    const soil = new T.Mesh(new T.CircleGeometry(6, 48), phys('#8C6B4A', { roughness: 1 }));
+    const calm = reducedMotion(), groundMap = canvasTexture(A.nestSurface(), { srgb: true, repeat: 9 });
+    const soil = new T.Mesh(new T.PlaneGeometry(24, 24), new T.MeshStandardMaterial({
+      color: '#d3b8a1', map: groundMap, bumpMap: groundMap, bumpScale: .018, roughness: 1, envMapIntensity: .54,
+    }));
     soil.rotation.x = -Math.PI / 2; soil.receiveShadow = true;
     scene.add(soil);
+    const haze = new T.Color('#F9DEB5');
+    scene.background = haze;
+    scene.fog = new T.Fog(haze, 4.25, 6.7);
+    // 接地部にやわらかい影を足す。殻から出るにつれ、体の向きと足元に追従。
+    const shade = document.createElement('canvas'); shade.width = shade.height = 128;
+    const ctx = shade.getContext('2d'), falloff = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    falloff.addColorStop(0, '#281203eb'); falloff.addColorStop(.48, '#311a0980'); falloff.addColorStop(1, '#311a0900');
+    ctx.fillStyle = falloff; ctx.fillRect(0, 0, 128, 128);
+    const contactMap = new T.CanvasTexture(shade);
+    const shadow = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({
+      map: contactMap, transparent: true, toneMapped: false, depthWrite: false,
+    }));
+    shadow.rotation.order = 'YXZ'; shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = -2;
+    scene.add(shadow);
     const soilColor = special && soil.material.color.clone();
-    const revealGround = special && new T.Color(special.background).convertSRGBToLinear().multiplyScalar(1.14);
-    const camera = new T.PerspectiveCamera(32, 1, 0.1, 40);
-    camera.position.set(0, 1.9, 4.4); camera.lookAt(0, 0.65, 0);
-    // 卵：上と下のふたつに分けておき、上の殻が割れてはずれる
-    const ec = document.createElement('canvas'); ec.width = 512; ec.height = 256;
-    const ex = ec.getContext('2d');
-    const burnCanvas = phoenix ? document.createElement('canvas') : null;
-    if (burnCanvas) { burnCanvas.width = 512; burnCanvas.height = 256; }
-    const burn = burnCanvas?.getContext('2d');
-    const burnTex = burnCanvas ? new T.CanvasTexture(burnCanvas) : null;
-    if (burnTex) burnTex.encoding = T.sRGBEncoding;
-    const r0 = prng((look.seed || 1) * 3 + 7);
-    const cracks = [];
-    for (let i = 0; i < 7; i++) {
-      const pts = []; let x = r0() * 512, y = 70 + r0() * 30;
-      for (let k = 0; k < 6; k++) { pts.push([x, y]); x += (r0() - 0.5) * 60; y += 8 + r0() * 14; }
-      cracks.push(pts);
-    }
-    const drawEgg = n => {
-      ex.fillStyle = '#F6F1E4'; ex.fillRect(0, 0, 512, 256);
-      if (burn) { burn.fillStyle = '#000'; burn.fillRect(0, 0, 512, 256); }
-      const r = prng(11);
-      for (let i = 0; i < 160; i++) { ex.fillStyle = `rgba(190,175,150,${0.15 + r() * 0.25})`; ex.beginPath(); ex.arc(r() * 512, r() * 256, 0.6 + r() * 1.6, 0, 7); ex.fill(); }
-      ex.strokeStyle = phoenix ? '#853522' : '#6E5B44'; ex.lineWidth = phoenix ? 5.1 : 2.2; ex.lineJoin = 'round';
-      for (let i = 0; i < Math.min(n, cracks.length); i++) {
-        const crack = new Path2D();
-        cracks[i].forEach(([x, y], k) => k ? crack.lineTo(x, y) : crack.moveTo(x, y));
-        ex.stroke(crack);
-        if (burn) {
-          burn.lineJoin = 'round'; burn.lineWidth = 11; burn.strokeStyle = '#62100A'; burn.stroke(crack);
-          burn.lineWidth = 4.5; burn.strokeStyle = '#FF551A'; burn.stroke(crack);
-          burn.lineWidth = 1.8; burn.strokeStyle = '#FFE7AE'; burn.stroke(crack);
-        }
-      }
-      eggTex.needsUpdate = true;
-      if (burnTex) burnTex.needsUpdate = true;
-    };
-    const eggTex = new T.CanvasTexture(ec); eggTex.encoding = T.sRGBEncoding;
-    const shellMat = () => phys('#ffffff', { map: eggTex, roughness: 0.8, transparent: true,
-      ...(phoenix ? { emissive: '#ffffff', emissiveMap: burnTex, emissiveIntensity: .85 } : {}) });
-    const CUT = 0.95;
-    const top = new T.Mesh(new T.SphereGeometry(1, 40, 24, 0, Math.PI * 2, 0, CUT), shellMat());
-    const bot = new T.Mesh(new T.SphereGeometry(1, 40, 24, 0, Math.PI * 2, CUT, Math.PI - CUT), shellMat());
-    bot.material.side = T.DoubleSide; top.material.side = T.DoubleSide;
-    const egg = new T.Group();
-    for (const m of [top, bot]) { m.castShadow = true; egg.add(m); }
-    egg.scale.set(0.52, 0.72, 0.52); egg.position.y = 0.7;
+    const revealGround = special && new T.Color(special.background).convertSRGBToLinear().multiplyScalar(1.5);
+    const camera = new T.PerspectiveCamera(32, 1, .05, 40);
+    const shell = hatchShell(look, phoenix), { egg, top, bot } = shell;
     scene.add(egg);
-    drawEgg(0);
-    const shellCount = 24;
-    const fragments = fullFire ? new T.InstancedMesh(new T.IcosahedronGeometry(.13, 0),
-      phys('#FFF1CE', { roughness: .7, emissive: '#E4551F', emissiveIntensity: .4, transparent: true }), shellCount) : null;
+    const warmth = new T.PointLight('#ffb450', 0, 2.6);
+    warmth.position.set(0, 1.17, .23); scene.add(warmth);
+    const shellCount = fullFire ? 24 : 16;
+    const fragments = calm ? null : new T.InstancedMesh(new T.IcosahedronGeometry(fullFire ? .13 : .062, 0),
+      new T.MeshStandardMaterial({ color: '#FFF1CE', roughness: .7, emissive: '#E4551F', emissiveIntensity: fullFire ? .4 : 0, transparent: true }), shellCount);
     const fragmentPosition = fragments && new T.Object3D();
     if (fragments) {
       fragments.visible = false; fragments.frustumCulled = false; scene.add(fragments);
@@ -6106,74 +6194,108 @@
     const observer = root.ResizeObserver ? new ResizeObserver(ro) : null;
     observer?.observe(container);
     const once = (k, at) => { if (st.t >= at && !st.ev[k]) { st.ev[k] = 1; onEvent && onEvent(k); } };
-    let last = performance.now(), lastCracks = 0;
+    let last = performance.now();
     function loop(now) {
       if (st.done) return;
       if (!container.isConnected) { finish(false); return; }
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const dt = clamp((now - last) / 1000, 0, .1); last = now;
       st.t += dt;
       const t = st.t;
-      // 1. カタカタ（だんだん強く）とひび
-      const shake = t < 2.1 ? Math.sin(t * 26) * 0.12 * Math.min(1, t / 1.4) * (Math.sin(t * 3) > -0.3 ? 1 : 0.2) : 0;
-      egg.rotation.z = shake;
-      const crackCount = Math.min(6, Math.floor(t / 0.3));
-      if (lastCracks !== crackCount) { lastCracks = crackCount; drawEgg(crackCount); }
-      once('crack', 0.6); once('crack2', 1.3);
+      const ease = (a, b) => smooth(clamp((t - a) / (b - a), 0, 1));
+      // 中から押されるたびに、ふくらみ、戻る。ひびは音と一緒に左右へ走る。
+      const kick = (start, speed) => {
+        const u = (t - start) * speed;
+        return u < 0 ? 0 : Math.sin(u) * Math.exp(-u * .24);
+      };
+      const effort = calm ? 0 : (kick(.14, 16) - 1.22 * kick(.78, 20) + 1.42 * kick(1.47, 26)) * (1 - ease(1.94, 2.16));
+      egg.rotation.z = -.066 + .155 * effort;
+      egg.position.x = -.075 * effort;
+      egg.scale.y = .76 + .036 * effort;
+      egg.position.y = egg.scale.y - .026;
+      egg.scale.x = .56 - .016 * effort;
+      const spread = .18 * ease(.48, .9) + .32 * ease(1.18, 1.52) + .5 * ease(1.7, 2.08);
+      shell.crack(spread);
+      once('crack', .6); once('crack2', 1.3);
+      warmth.intensity = (.18 * spread + 1.45 * ease(1.94, 2.22)) * (1 - ease(2.22, 3.28));
       if (phoenix && t > .80) {
         container.classList.add('phoenix-hatching');
         once('ignite', .85);
         const heat = clamp((t - .8) / 1.3, 0, 1);
         top.material.emissiveIntensity = bot.material.emissiveIntensity = 1.1 + 3.2 * heat;
       }
-      // 2. 上の殻がはずれる
+      // 割れた上殻は弧を描き、床材で一度はずむ。下殻は赤ちゃんの重みで前に傾く。
       if (t > 2.1) {
         if (special && !st.ev.open) container.dataset.secretArt = special.secret;
         once('open', 2.1);
-        const k = Math.min(1, (t - 2.1) / 0.8);
-        if (special) soil.material.color.copy(soilColor).lerp(revealGround, smooth(k));
-        top.position.set(k * 1.6, 1.0 * Math.sin(k * Math.PI) + k * 0.2, k * 0.3);
-        top.rotation.set(k * 1.2, 0, -k * 2.2);
-        top.material.opacity = 1 - clamp((t - (fullFire ? 2.12 : 2.6)) / (fullFire ? .31 : .6), 0, 1);
-        if (top.material.opacity <= 0.01) top.visible = false;
+        const k = clamp((t - 2.1) / .84, 0, 1), bounce = clamp((t - 2.94) / .34, 0, 1);
+        if (special) {
+          soil.material.color.copy(soilColor).lerp(revealGround, smooth(k));
+          scene.fog.color.copy(haze).lerp(revealGround, smooth(k));
+          scene.background = scene.fog.color;
+        }
+        if (!calm) {
+          const travel = 1.72 * (1 - (1 - k) ** 2) + .18 * bounce;
+          top.rotation.set(.31 * k, .12 * k, -2.76 * k - .35 * bounce);
+          top.position.set(travel - .6 * Math.sin(k * 2.76), 1.92 * k * (1 - k) + .15 * k + .43 * bounce * (1 - bounce), -.52 * k);
+        }
+        top.material.opacity = 1 - (fullFire || calm ? ease(2.12, 2.45) : ease(3.35, 4.42));
+        top.visible = top.material.opacity > .01;
+        if (!top.visible) top.castShadow = false;
       }
-      // 3. ベビーが顔を出す → 4. 体を起こして、殻から一歩
-      const rise = clamp((t - (fullFire ? 2.10 : 2.4)) / (fullFire ? .91 : 1.6), 0, 1),
-        level = clamp((t - (fullFire ? 2.95 : 4.3)) / (fullFire ? 1.00 : 1.1), 0, 1);
-      const tilt = lerp(-1.15, 0, smooth(level));
-      gk.root.rotation.set(tilt, 0.25 * (1 - level), 0);
-      // 殻の中では足をちぢめて、殻から足がはみ出さないようにする
-      gk.root.scale.set(SC * lerp(0.62, 1, smooth(level)), SC, SC);
-      gk.root.position.set(0, lerp(-0.9, 0.55, smooth(rise)) * (1 - level) + level * 0.0, lerp(0, 0.6, smooth(level)));
-      bot.material.opacity = 1 - clamp((t - (fullFire ? 2.36 : 4.4)) / (fullFire ? .62 : .9), 0, 1);
-      if (bot.material.opacity <= 0.01) bot.visible = false;
+      const rise = fullFire ? ease(2.1, 3.01) : .84 * ease(2.16, 3.16) + .16 * ease(3.22, 3.64);
+      const level = fullFire ? ease(2.95, 3.95) : ease(3.96, 5.28);
+      const step = fullFire ? level : ease(4.18, 5.78);
+      bot.rotation.x = calm ? 0 : level * .88;
+      bot.position.y = -.62 * level;
+      bot.position.z = -.45 * level;
+      bot.material.opacity = 1 - (fullFire ? ease(2.36, 2.98) : ease(4.04, 4.86));
+      bot.visible = bot.material.opacity > .01; bot.castShadow = bot.visible;
+      for (const m of [top, bot]) m.children[0].material.opacity = m.material.opacity;
+      shadow.position.set(0, .008, .52 * step);
+      shadow.scale.set(1.56 - .32 * level, 1.52 + .85 * level, 1);
+      shadow.rotation.y = -.54 * step;
+      // 首を伸ばして顔をのぞかせ、目を開け、周りを見てから前足をつく。
+      gk.root.visible = t > 2.1;
+      gk.root.rotation.order = 'YXZ';
+      gk.root.rotation.set(lerp(-.73, 0, level), lerp(.08, fullFire ? 0 : -.54, step), 0);
+      gk.root.scale.set(SC * lerp(.68, 1, level), SC, SC);
+      gk.root.position.set(.12 * step, lerp(-.2, .7, rise) * (1 - level), lerp(-.42, fullFire ? .16 : .5, step));
       P.t = t; P.breathe = Math.sin(t * 3);
-      P.blink = (t > 3.2 && t < 3.35) || (t > 4.9 && t < 5.05) ? 1 : 0;
-      P.tongue = t > 3.6 && t < 4.1 ? Math.sin((t - 3.6) / 0.5 * Math.PI) : 0;
-      P.look = t > 2.8 && t < 4.3 ? Math.sin(t * 1.6) * 0.35 : 0;
-      P.walk = level > 0 && level < 1 ? 0.8 : 0; P.phase = t * 6;
+      P.pitch = .57 * rise * (1 - level) - .16 * level;
+      P.blink = 1 - ease(2.8, 3.09) + ease(3.41, 3.51) - ease(3.51, 3.62) + ease(5.33, 5.42) - ease(5.42, 5.54);
+      P.tongue = t > 3.65 && t < 4.07 ? Math.sin((t - 3.65) / .42 * Math.PI) : 0;
+      P.look = .3 * Math.sin((t - 2.96) * 3.6) * rise * (1 - level) + .35 * step;
+      P.walk = .76 * Math.sin(step * Math.PI); P.phase = step * Math.PI * 3;
+      P.curl = fullFire ? 0 : .74 * step;
+      // ゆっくり寄り、顔を追って目線を下げる。炎の飛翔には専用カメラを使う。
+      const push = calm ? 0 : ease(.15, 2.04), focus = calm ? 0 : ease(2.32, 3.55);
+      camera.position.set(lerp(-.32, .16, push), calm ? 1.98 : 2.18 - .24 * push + .34 * focus - .92 * level, 3.88 - .53 * push - .32 * focus + .35 * step);
+      camera.lookAt(0, calm ? .73 : .72 + .07 * push + .25 * focus - .75 * level, .04 + .19 * focus + .47 * step);
+      if (fragments) {
+        const k = clamp((t - 2.10) / (fullFire ? 1.04 : .93), 0, 1);
+        fragments.visible = k > 0 && k < 1;
+        fragments.material.opacity = 1 - smooth(k);
+        if (fragments.visible) {
+          for (let i = 0; i < shellCount; i++) {
+            const angle = i * 2.39996, reach = .36 + k * (fullFire ? 1.12 + (i % 6) * .25 : .45 + (i % 6) * .17);
+            const height = fullFire ? .68 + k * (3.2 + .31 * (i % 7)) - 4.1 * k * k
+              : .96 + k * (1.17 + .18 * (i % 7)) - 3.76 * k * k;
+            fragmentPosition.position.set(Math.cos(angle) * reach, Math.max(.09, height), Math.sin(angle) * reach);
+            fragmentPosition.rotation.set(angle + k * 2.6, angle * 2.3, k * 6.0 + i);
+            fragmentPosition.scale.set((.65 + (i % 4) * .22) * (1 - .4 * k), .37, 1.18);
+            fragmentPosition.updateMatrix(); fragments.setMatrixAt(i, fragmentPosition.matrix);
+          }
+          fragments.instanceMatrix.needsUpdate = true;
+        }
+      }
       if (fire) {
         const unveil = smooth(clamp((t - 2.09) / .52, 0, 1));
         const f = fire.step(Math.max(0, t - fireStart), 0, .058, .11, .21, .58, unveil);
-        const k = clamp((t - 2.10) / 1.04, 0, 1);
-        if (fragments) {
-          fragments.visible = k > 0 && k < 1;
-          fragments.material.opacity = 1 - smooth(k);
-          if (fragments.visible) {
-            for (let i = 0; i < shellCount; i++) {
-              const angle = i * 2.39996, reach = .3 + k * (1.12 + (i % 6) * .25);
-              const height = .68 + k * (3.2 + .31 * (i % 7)) - 4.1 * k * k;
-              fragmentPosition.position.set(Math.cos(angle) * reach, Math.max(.09, height), Math.sin(angle) * reach);
-              fragmentPosition.rotation.set(angle + k * 2.6, angle * 2.3, k * 6.0 + i);
-              fragmentPosition.scale.set((.65 + (i % 4) * .22) * (1 - .4 * k), .37, 1.18);
-              fragmentPosition.updateMatrix(); fragments.setMatrixAt(i, fragmentPosition.matrix);
-            }
-            fragments.instanceMatrix.needsUpdate = true;
-          }
-        }
         gk.sparkleClock.heat.value = f.heat;
         P.pitch = -.36 * f.open * f.after;
         camera.position.set(lerp(.14, 1.76, f.open), lerp(1.92, 2.80, f.open) + .30 * f.flight, lerp(4.42, 7.80, f.open));
         camera.lookAt(0, .70 + .53 * f.open + .78 * f.flight, - .64 * f.flight);
+        scene.fog.near = camera.position.length() + .4; scene.fog.far = scene.fog.near + 5;
         renderer.toneMappingExposure = 1 - f.dark;
         once('wingbeat', 2.10);
         once('flight', fireStart + Phoenix.BIRTH.flight);
@@ -6190,7 +6312,8 @@
       st.done = true;
       observer?.disconnect();
       scene.remove(gk.root); disposeGecko(gk);
-      magic?.dispose(); fire?.dispose(); burnTex?.dispose(); eggTex.dispose(); scene.environment.dispose(); disposeTree(scene);
+      magic?.dispose(); fire?.dispose(); shell.dispose(); groundMap.dispose(); contactMap.dispose(); key1.shadow.map?.dispose();
+      scene.environment.dispose(); disposeTree(scene);
       renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
       if (reveal) onEvent?.('done');
     }

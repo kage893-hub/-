@@ -201,24 +201,69 @@
     return `<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="${c.base}" stroke="${c.outline}" stroke-width="1.2"/>${dots}</svg>`;
   }
 
-  // レオパの卵：白くて少し細長い、やわらかい革のような殻（つやは少なめ）。
-  // mark：上下がわかるように、えんぴつでつけたしるし
-  function egg(mark) {
-    const id = 'eg' + (++uid);
-    const r = prng(uid * 97 + 13);
-    let dots = '';
-    for (let i = 0; i < 26; i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r());
-      dots += `<circle cx="${(30 + Math.cos(a) * d * 17).toFixed(1)}" cy="${(43 + Math.sin(a) * d * 28).toFixed(1)}" r="${(0.4 + r() * 0.8).toFixed(2)}" fill="#C9BFA9" opacity="${(0.25 + r() * 0.35).toFixed(2)}"/>`;
+  // しめった床材。細かな粒の明るい面と影を一度だけ描き、一覧と孵化の床で共有。
+  let bedding;
+  function nestSurface() {
+    if (bedding) return bedding;
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    const ctx = c.getContext('2d'), r = prng(721);
+    ctx.fillStyle = '#775336'; ctx.fillRect(0, 0, 512, 512);
+    const shades = ['#906647', '#AC8059', '#B49368', '#674531', '#896542', '#C5A076', '#AA7951'];
+    for (let i = 0; i < 7200; i++) {
+      const x = r() * 512, y = r() * 512, size = 1 + r() * (i < 2400 ? 11 : 4);
+      const shape = new Path2D();
+      for (let j = 0; j < 6; j++) {
+        const a = j * Math.PI / 3, d = size * (.58 + .52 * r());
+        shape.lineTo(Math.cos(a) * d, Math.sin(a) * d * .68);
+      }
+      shape.closePath();
+      ctx.save(); ctx.translate(x, y); ctx.rotate(r() * Math.PI);
+      ctx.fillStyle = '#371C1259'; ctx.lineWidth = size * .35; ctx.strokeStyle = ctx.fillStyle;
+      ctx.stroke(shape);
+      ctx.fillStyle = shades[Math.floor(r() * shades.length)]; ctx.fill(shape);
+      ctx.clip(shape); ctx.translate(0, -size * .8); ctx.fillStyle = '#FFE7A94D'; ctx.fill(shape);
+      ctx.restore();
     }
-    return `<svg class="egg-svg" viewBox="0 0 60 80" aria-hidden="true"><defs>
-        <radialGradient id="${id}g" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#FFFEFA"/><stop offset=".55" stop-color="#F3EEE2"/><stop offset=".85" stop-color="#E2D9C6"/><stop offset="1" stop-color="#CFC4AC"/></radialGradient>
-        <clipPath id="${id}c"><path d="M30 10 C43 10 48 28 48 45 C48 63 40 75 30 75 C20 75 12 63 12 45 C12 28 17 10 30 10 Z"/></clipPath>
-      </defs>
-      <ellipse cx="31" cy="76.5" rx="15" ry="2.6" fill="#000" opacity=".1"/>
-      <path d="M30 10 C43 10 48 28 48 45 C48 63 40 75 30 75 C20 75 12 63 12 45 C12 28 17 10 30 10 Z" fill="url(#${id}g)" stroke="#CDBFA4" stroke-width="1.2"/>
-      <g clip-path="url(#${id}c)">${dots}<ellipse cx="22" cy="30" rx="5" ry="9" fill="#fff" opacity=".45"/></g>
-      ${mark ? '<path d="M25 22 L35 22 M30 17 L30 27" stroke="#55524C" stroke-width="2.2" stroke-linecap="round"/>' : ''}</svg>`;
+    bedding = c;
+    return c;
+  }
+  // やわらかな革のような殻。しるし、しずく、割れ目は殻と一緒に動かし、影は地面に残す。
+  function egg(mark, seed, ready = false) {
+    const id = seed == null ? 'eg' + (++uid) : 'nest' + seed;
+    const r = prng(seed ?? 17);
+    const shell = 'M40 6C59 6 71 29 71 55C71 78 60 94 40 94C20 94 9 78 9 55C9 29 21 6 40 6Z';
+    const split = 'M7 42L19 36 26 41 33 31 39 37 48 32 53 40 60 36 73 44';
+    let pores = '';
+    for (let i = 0; i < 65; i++) {
+      const x = Math.round(r() * 60 + 10), y = Math.round(r() * 84 + 8);
+      pores += `M${x} ${y}h${i % 3 ? '.3' : '1'}`;
+    }
+    const drops = [[26, 29, 2.6], [22, 35, 1.2], [56, 61, 2.2], [52, 66, 1.1]].map(([x, y, d]) =>
+      `<circle cx="${x}" cy="${y}" r="${d}" fill="url(#${id}d)"/><circle cx="${x - .3*d}" cy="${y - .4*d}" r="${d * .33}" fill="#fff"/>`).join('');
+    return `<svg class="egg-svg" viewBox="0 0 80 100" aria-hidden="true"><defs>
+      <radialGradient id="${id}g" cx=".34" cy=".26" r=".77" fx=".26" fy=".25">
+        <stop stop-color="#fffffc"/><stop offset=".34" stop-color="#fff9e9"/><stop offset=".64" stop-color="#ebdcc2"/>
+        <stop offset=".84" stop-color="#baa184"/><stop offset=".95" stop-color="#97745a"/><stop offset="1" stop-color="#e3b986"/>
+      </radialGradient>
+      <radialGradient id="${id}d" cx=".55" cy=".67" r=".57"><stop stop-color="#fff"/><stop offset=".6" stop-color="#fbfcfb" stop-opacity=".3"/><stop offset="1" stop-color="#866b52" stop-opacity=".64"/></radialGradient>
+      <radialGradient id="${id}s"><stop stop-color="#241003" stop-opacity=".8"/><stop offset="1" stop-color="#351603" stop-opacity="0"/></radialGradient>
+      <clipPath id="${id}c"><path d="${shell}"/></clipPath>
+      <clipPath id="${id}t"><path d="${split}V0H7Z"/></clipPath>
+      <clipPath id="${id}b"><path d="${split}V100H7Z"/></clipPath>
+      <g id="${id}skin" clip-path="url(#${id}c)">
+        <path d="${shell}" fill="url(#${id}g)"/>
+        <path d="${pores}" stroke="#9e714a" stroke-width="1.15" stroke-linecap="round" opacity=".21"/>
+        <path d="M15 43Q19 19 36 12" stroke="#fff" stroke-width="4" opacity=".48" fill="none" stroke-linecap="round"/>
+        ${drops}
+        ${mark ? '<path d="M34 21Q40 20 46 21M40 16L39 26" fill="none" stroke="#5b544e" stroke-width="2.1" stroke-linecap="round"/>' : ''}
+        ${ready ? `<path class="egg-split" d="${split}M33 31l-2 -5 4 -3M53 40l-5 8 4 6 -3 5" stroke="#69422f" stroke-width="1.6" stroke-linejoin="round" fill="none"/>` : ''}
+      </g></defs>
+      <ellipse cx="43" cy="90" rx="39" ry="10" fill="url(#${id}s)"/>
+      <g class="egg-shell">${ready && seed == null
+        ? `<g class="shell-cap"><use href="#${id}skin" clip-path="url(#${id}t)"/></g><g class="shell-cup"><use href="#${id}skin" clip-path="url(#${id}b)"/></g>`
+        : `<use href="#${id}skin"/>`}</g>
+    </svg>`;
   }
 
   const FOOD_SVG = {
@@ -235,5 +280,5 @@
     return '<svg viewBox="0 0 30 20" aria-hidden="true"><ellipse cx="12" cy="11" rx="9" ry="5.5" fill="#4A3524"/><ellipse cx="23" cy="11" rx="4.5" ry="3.8" fill="#F4F1E8" stroke="#D9D2C0" stroke-width=".8"/></svg>';
   }
 
-  root.LeopaArt = { gecko, swatch, egg, food, poop, colors, mix };
+  root.LeopaArt = { gecko, swatch, egg, nestSurface, food, poop, colors, mix };
 })(typeof window !== 'undefined' ? window : globalThis);

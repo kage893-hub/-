@@ -7,7 +7,8 @@ const fs = require('fs'), assert = require('node:assert/strict');
   p.on('pageerror', e => errors.push(String(e)));
   await p.addInitScript(() => {
    const RealDate = Date; let saved; try { saved = JSON.parse(localStorage.getItem('leopa-together-v1')); } catch (e) { /* 初回 */ }
-   window.__sitterNow = saved?.lastTick || RealDate.now();
+   // 食べ残したコオロギが夜間になれ度を下げる処理と、自動給餌の効果を切り分ける。
+   window.__sitterNow = saved?.lastTick || new RealDate().setHours(12, 0, 0, 0);
    window.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [window.__sitterNow])); } static now() { return window.__sitterNow; } };
    const ctx = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k.includes('webgl') ? null : ctx.call(this, k, ...a); };
    const interval = window.setInterval; window.__sitterIntervals = []; window.setInterval = (...a) => { const id = interval(...a); __sitterIntervals.push(id); return id; };
