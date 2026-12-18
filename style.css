@@ -762,6 +762,25 @@ html.kids .pill { white-space: normal; }
 .expo-hero small { opacity: .9; }
 .expo-tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
 .expo-tabs button { flex: 0 0 auto; padding-inline: 12px; white-space: nowrap; }
+.bulk-heading, .bulk-count, .bulk-count > div { display: flex; align-items: center; gap: 10px; }
+.bulk-heading .pill { margin-left: auto; }
+.bulk-heading .sheet-title { text-wrap: balance; }
+@media (max-width: 360px) {
+  html.kids .bulk-heading .sheet-title { font-size: 16px; word-break: keep-all; }
+}
+.bulk-count .act { flex: none; width: 52px; font-size: 22px; }
+.bulk-count > div { flex: 1; min-width: 0; gap: 6px; border-radius: 14px; border: 1.5px solid var(--line); padding: 0 12px; background: #fff; }
+.bulk-count > div:focus-within { outline: 2px solid var(--accent); }
+#cricketCount { flex: 1; min-width: 0; width: 0; padding: 8px 0; height: 50px; font: inherit; font-size: 22px; font-weight: 700; text-align: center; color: var(--ink); border: none; outline: none; }
+.bulk-presets { gap: 6px; }
+.bulk-presets .act { padding-inline: 2px; min-height: 44px; font-size: 14px; }
+.bulk-presets .act[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.bulk-quote { display: grid; gap: 4px; min-height: 100px; padding: 12px 14px; background: var(--surface-2); border-radius: 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bulk-quote > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.bulk-quote b { font-size: 17px; }
+.bulk-quote span { text-align: right; overflow-wrap: anywhere; }
+.bulk-quote p, .bulk-quote .warn { color: var(--warn); align-self: center; }
+[data-action="expoCricketBuy"] { flex: 1.4; min-width: 0; overflow-wrap: anywhere; }
 .offer.sold { opacity: .55; }
 .show-card.champ { border: 2px solid #D9B24C; }
 .trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 12px; }

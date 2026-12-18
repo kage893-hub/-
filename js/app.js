@@ -5173,6 +5173,66 @@
   const CHAMP = { id: 'champ', name: 'ショー チャンピオン大会', mark: '特別', mean: 84, reward: 200, note: '週に1回だけ' };
   const expoDecorPrice = id => Math.ceil(L3.DECOR[id].price / 2);
   const BULK = 3, BULK_OFF = 0.75;
+  const isCricket = k => k === 'cricketS' || k === 'cricket';
+  // 指定した匹数の合計に従来の割引をかけてから、一度だけ四捨五入する。
+  const bulkPrice = (food, count = food.pack * BULK) => Math.max(1, Math.round(food.price * count * BULK_OFF / food.pack));
+  const bulkDiscount = Math.round((1 - BULK_OFF) * 100);
+  function cricketOrder(kind) {
+    const food = FOODS[kind], initial = food.pack * BULK;
+    openSheet(`<p class="eyebrow">レプタイルズショー ・ ごはんのまとめ買い</p>
+      <div class="bulk-heading"><span class="row-art">${A.food(kind)}</span>
+        <h3 class="sheet-title">${food.name}</h3><span class="pill good">${bulkDiscount}%おトク</span></div>
+      <label for="cricketCount">何匹買いますか？</label>
+      <div class="bulk-count">
+        <button class="act" aria-label="1匹へらす" id="cricketLess">−</button>
+        <div><input id="cricketCount" type="text" inputmode="numeric" autocomplete="off" value="${initial}" aria-describedby="cricketQuote">匹</div>
+        <button class="act" aria-label="1匹ふやす" id="cricketMore">＋</button>
+      </div>
+      <div class="actions bulk-presets">${[initial, 100, 500, 1000].map(n =>
+        `<button class="act" data-count="${n}">${n}匹</button>`).join('')}</div>
+      <div class="bulk-quote" id="cricketQuote" aria-live="polite"></div>
+      <div class="actions"><button class="act" data-action="closeSheet">やめる</button>
+        <button class="act primary" data-action="expoCricketBuy" data-kind="${kind}" data-day="${S.expo.day}">買う</button></div>`);
+    const input = $('#cricketCount');
+    const setCount = n => { input.value = n; updateCricketOrder(); };
+    input.oninput = updateCricketOrder;
+    input.onfocus = () => input.select();
+    $('#cricketLess').onclick = () => setCount(cricketCount() - 1);
+    $('#cricketMore').onclick = () => setCount(cricketCount() + 1);
+    for (const btn of document.querySelectorAll('.bulk-presets button')) btn.onclick = () => setCount(btn.dataset.count);
+    updateCricketOrder();
+  }
+  function cricketCount() {
+    const value = $('#cricketCount').value.trim().replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const n = /^\d+$/.test(value) ? Number(value) : 0;
+    return Number.isSafeInteger(n) ? n : 0;
+  }
+  function updateCricketOrder() {
+    const buy = $('[data-action=expoCricketBuy]'), kind = buy.dataset.kind;
+    const count = cricketCount(), stock = S.food[kind] || 0, price = bulkPrice(FOODS[kind], count);
+    const valid = count > 0 && Number.isSafeInteger(stock + count);
+    $('#cricketLess').disabled = count <= 1;
+    $('#cricketMore').disabled = !Number.isSafeInteger(stock + count + 1);
+    for (const btn of document.querySelectorAll('.bulk-presets button')) btn.setAttribute('aria-pressed', Number(btn.dataset.count) === count);
+    $('#cricketCount').setAttribute('aria-invalid', !valid);
+    buy.disabled = !valid || price > S.coins;
+    setHTML(buy, valid ? `${count}匹を買う` : '買う');
+    setHTML($('#cricketQuote'), valid ? `
+      <div><b>合計</b><b class="row-side price">${price} コイン</b></div>
+      <div>コイン${price > S.coins ? `<span class="warn">あと${price - S.coins}コイン足りません</span>` : `<span>${S.coins} → ${S.coins - price}</span>`}</div>
+      <div>${FOODS[kind].name}<span>${stock}匹 → ${stock + count}匹</span></div>`
+      : '<p>1匹以上の数を入れてください。</p>');
+    return buy.disabled ? 0 : count;
+  }
+  function buyExpoFood(kind, count) {
+    const food = FOODS[kind], price = bulkPrice(food, count);
+    if (S.coins < price) { toast('コインが足りません'); return; }
+    settleSitter();
+    S.coins -= price;
+    S.food[kind] = (S.food[kind] || 0) + count;
+    sfx('buy'); toast(`${food.name}を${count}${food.unit || '匹'}まとめ買いしました`);
+    renderView(); save();
+  }
   function expoBanner() {
     const now = Date.now(), info = expoInfo(now);
     if (!info) return '';
@@ -5186,7 +5246,11 @@
   }
   function renderExpo() {
     const now = Date.now(), info = expoInfo(now), E = expoState(now);
-    if (!info || !info.open || !E || !E.ticket) { switchView('case'); return; }
+    if (!info || !info.open || !E || !E.ticket) {
+      if ($('#cricketCount')) { closeSheet(); toast('ショーは終わりました'); }
+      switchView('case'); return;
+    }
+    if ($('#cricketCount')) updateCricketOrder();
     const tab = S.expoTab || 'sale';
     const tabs = `<div class="shop-tabs expo-tabs" role="tablist">${EXPO_TABS.map(([k, n]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-action="expoTab" data-tab="${k}">${n}</button>`).join('')}</div>`;
     let body = '';
@@ -5238,17 +5302,21 @@
         <p class="muted small">ショーの会場でしか買えない見た目です。買ったあとは「もようがえ」からいつでも使えます。</p>
         <h3 class="h3">ショー限定の家具</h3>
         <div class="item-grid">${Object.entries(L3.DECOR).filter(([, d]) => d.expo === (E.theme === 'expoNight' ? 'night' : 'gold')).map(([t, d]) => itemCard('decor', t, d, String(d.price))).join('')}</div>
-        <h3 class="h3">ごはんのまとめ買い <small class="muted">${Math.round((1 - BULK_OFF) * 100)}%おトク</small></h3>
+        <h3 class="h3">ごはんのまとめ買い <small class="muted">${bulkDiscount}%おトク</small></h3>
         <div class="list">${Object.entries(FOODS).map(([k, F]) => {
-          const price = Math.round(F.price * BULK * BULK_OFF);
+          const price = bulkPrice(F);
+          if (isCricket(k)) return `<button class="row" data-action="expoBulk" data-kind="${k}">
+            <span class="row-art">${A.food(k)}</span>
+            <span class="row-main"><b>${F.name}</b><small>${F.pack * BULK}匹で${price}コイン ・ いま${S.food[k] || 0}匹</small></span>
+            <span class="row-side">数をえらぶ ›</span></button>`;
           return `<button class="row" data-action="expoBulk" data-kind="${k}" ${S.coins < price ? 'disabled' : ''}>
             <span class="row-art">${A.food(k)}</span>
             <span class="row-main"><b>${F.name} ${F.pack * BULK}${F.unit || '匹'}</b><small>いつもは ${F.price * BULK} コイン ・ いま ${S.food[k] || 0}${F.unit || '匹'}</small></span>
             <span class="row-side price">${price}</span></button>`;
         }).join('')}
-          <button class="row" data-action="expoBulk" data-kind="calc" ${S.coins < Math.round(CALC.price * BULK * BULK_OFF) ? 'disabled' : ''}>
+          <button class="row" data-action="expoBulk" data-kind="calc" ${S.coins < bulkPrice(CALC) ? 'disabled' : ''}>
             <span class="row-main"><b>カルシウムパウダー ${CALC.pack * BULK}回分</b><small>いつもは ${CALC.price * BULK} コイン ・ いま ${S.calc || 0}回分</small></span>
-            <span class="row-side price">${Math.round(CALC.price * BULK * BULK_OFF)}</span></button></div>
+            <span class="row-side price">${bulkPrice(CALC)}</span></button></div>
         <h3 class="h3">家具 10種類が半額</h3>
         <div class="item-grid">${E.decor.map(t => itemCard('decor', t, L3.DECOR[t], String(expoDecorPrice(t)))).join('')}</div>`;
     } else {
@@ -5355,22 +5423,29 @@
       }
       save(); renderView();
     },
+    expoCricketBuy(t) {
+      if (!t.isConnected || t.disabled || !isCricket(t.dataset.kind)) return;
+      const info = expoInfo(Date.now());
+      if (!info?.open || !S.expo?.ticket || info.key !== t.dataset.day || S.expo.day !== info.key) {
+        closeSheet(); toast('ショーは終わりました'); renderView(); return;
+      }
+      const count = updateCricketOrder();
+      if (!count) return;
+      closeSheet();
+      buyExpoFood(t.dataset.kind, count);
+    },
     expoBulk(t) {
       const k = t.dataset.kind;
+      if (isCricket(k)) { cricketOrder(k); return; }
       if (k === 'calc') {
-        const price = Math.round(CALC.price * BULK * BULK_OFF);
+        const price = bulkPrice(CALC);
         if (S.coins < price) { toast('コインが足りません'); return; }
         S.coins -= price; S.calc = (S.calc || 0) + CALC.pack * BULK; S.dust = true;
         sfx('buy'); toast(`カルシウムパウダーを${CALC.pack * BULK}回分まとめ買いしました`);
         renderView(); save();
         return;
       }
-      const F = FOODS[k];
-      const price = Math.round(F.price * BULK * BULK_OFF);
-      if (S.coins < price) { toast('コインが足りません'); return; }
-      S.coins -= price; S.food[k] = (S.food[k] || 0) + F.pack * BULK;
-      sfx('buy'); toast(`${F.name}を${F.pack * BULK}${F.unit || '匹'}まとめ買いしました`);
-      renderView(); save();
+      buyExpoFood(k, FOODS[k].pack * BULK);
     },
   });
 
