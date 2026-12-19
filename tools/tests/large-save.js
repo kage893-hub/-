@@ -35,6 +35,18 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
         s.albums[g.id] = { name: g.name, entries: [{ t: now, text: 'たまごから生まれた' }] };
         s.geckos.push(g);
       }
+      // 写真の実データも別キーに保存し、控えから取り戻す。
+      const canvas = document.createElement('canvas');
+      canvas.width = 640; canvas.height = 480;
+      const ctx = canvas.getContext('2d');
+      for (let i = 0; i < 12; i++) {
+        ctx.fillStyle = 'hsl(' + (30 * i) + ' 80% 70%)'; ctx.fillRect(0, 0, 640, 480);
+        ctx.font = '64px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText('レオパ ' + i, 120, 250);
+        const pid = 'memory' + i;
+        localStorage.setItem('leopa-photo-' + pid, canvas.toDataURL('image/jpeg'));
+        s.albums.big2500.entries.push({ t: now, pid, text: '記念写真' });
+      }
+      const lastPhoto = localStorage.getItem('leopa-photo-memory11');
       s.selected = 'big2500';
       const start = performance.now();
       T.tick();
@@ -84,11 +96,13 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       await a.bkCheck();
       if (!document.querySelector('#bkPreview [data-action=bkRestore]')) throw Error('控え');
       const coins = s.coins;
+      localStorage.removeItem('leopa-photo-memory11');
       s.coins = 0; T.saveNow();
       if (T.readState(localStorage.getItem(key)).coins !== 0) throw Error('復元前');
-      return { n, coins, tickMs: rendered - start, judgeMs: judged - at, saveMs: saved - before, json: JSON.stringify(s).length, packed: raw.length };
+      return { n, coins, lastPhoto, tickMs: rendered - start, judgeMs: judged - at, saveMs: saved - before, json: JSON.stringify(s).length, packed: raw.length };
     });
-    console.log(metrics);
+    const { lastPhoto, ...log } = metrics;
+    console.log(log);
     await Promise.all([p.waitForEvent('load'), p.locator('#bkPreview [data-action=bkRestore]').click()]);
     await p.waitForFunction(() => window.T);
     assert.deepEqual(await p.evaluate(() => {
@@ -96,7 +110,12 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       return [s.coins, s.geckos.length, s.geckos[0].name, s.geckos.at(-1).wlog.length, s.familyRecords.big2500.parents.mom === s.geckos[1].id,
         s.selected, s.albums.big2500.entries[0].text, s.geckos.filter(g => g.showDay).length];
     }), [metrics.coins, 2500, 'レオ', 90, true, 'big2500', 'たまごから生まれた', metrics.n]);
+    assert.equal(await p.evaluate(() => {
+      const photos = __leopaState().albums.big2500.entries.filter(e => e.pid);
+      if (photos.length !== 12 || !photos.every(e => localStorage.getItem('leopa-photo-' + e.pid))) throw Error('写真の件数');
+      return localStorage.getItem('leopa-photo-' + photos.at(-1).pid);
+    }), lastPhoto);
     assert.deepEqual(errors, []);
-    console.log('2500匹の家系・90日間の体重・アルバム・全ページ出品・圧縮・控え・再読込 OK\n[]');
+    console.log('2500匹の家系・90日間の体重・写真12枚・全ページ出品・圧縮・控え・再読込 OK\n[]');
   } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

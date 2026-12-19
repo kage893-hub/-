@@ -8,11 +8,12 @@ b64 = lambda f: base64.b64encode(open(R + f, 'rb').read()).decode()
 h = open(R + 'index.html').read()
 h = h.replace('<link rel="stylesheet" href="style.css">', '<style>' + open(R + 'style.css').read() + '</style>')
 h = re.sub(r'<link rel="(manifest|icon|apple-touch-icon)"[^>]*>\n?', '', h)
-h = re.sub(r'<picture>.*?</picture>', '<img src="data:image/webp;base64,%s" alt="レオパといっしょ" width="720" height="178">' % b64('assets/logo.webp'), h, flags=re.S)
+h = re.sub(r'<!-- FONTS -->.*?<!-- /FONTS -->', '', h, flags=re.S)
 h = h.replace('<script src="js/vendor/three.min.js"></script>',
               '<script>window.LEOPA_MODEL_B64="%s";window.LEOPA_KIT_B64="%s";</script>\n<script src="js/vendor/three.min.js"></script>' % (b64('assets/gecko.glb'), b64('assets/decor-kit.bin')))
 h = re.sub(r'<script src="([^"]+)"></script>', lambda m: '<script>' + open(R + m.group(1)).read().replace('</script>', '<\\/script>') + '</script>', h)
-# 画像はパスで読めないので data URI に
+# 画像はパスで読めないので data URI に。画面上部と、JS で開く「ようこそ」の両方にロゴがある。
+h = re.sub(r'<picture>.*?</picture>', '<img src="data:image/webp;base64,%s" alt="レオパといっしょ" width="720" height="178">' % b64('assets/logo.webp'), h, flags=re.S)
 for d in ('img', 'expo'):
     for f in glob.glob(R + 'assets/%s/*.webp' % d):
         n = os.path.basename(f)

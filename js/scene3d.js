@@ -2203,7 +2203,7 @@
       const embedded = root.LEOPA_MODEL_B64
         ? Promise.resolve(Uint8Array.from(atob(root.LEOPA_MODEL_B64), c => c.charCodeAt(0)).buffer)
         : null;
-      MODEL.ready = (embedded || fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }))
+      MODEL.ready = (embedded || fetch(url, { priority: 'high' }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }))
         .then(buf => { prepareModel(buf); photoCache.clear(); return true; })
         .catch(() => false);
     }
@@ -2399,7 +2399,7 @@
   function loadKit(url) {
     if (!KIT.ready) {
       const embedded = root.LEOPA_KIT_B64 ? Promise.resolve(Uint8Array.from(atob(root.LEOPA_KIT_B64), c => c.charCodeAt(0)).buffer) : null;
-      KIT.ready = (embedded || fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }))
+      KIT.ready = (embedded || fetch(url, { priority: 'low' }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }))
         .then(buf => {
           const dv = new DataView(buf);
           if (dv.getUint32(0, true) !== 0x54494B4C) throw new Error('bad kit');
@@ -6412,6 +6412,8 @@
     const url = pr.renderer.domElement.toDataURL('image/png');
     pr.scene.remove(gk.root);
     disposeGecko(gk);
+    // 一覧を何ページ見ても、撮影した全個体の画像をメモリに抱え続けない。
+    if (photoCache.size >= 128) photoCache.delete(photoCache.keys().next().value);
     photoCache.set(key, url);
     return url;
   }

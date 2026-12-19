@@ -15,7 +15,7 @@
 <!-- FONTS -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mochiy+Pop+One&family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Mochiy+Pop+One&family=Zen+Maru+Gothic:wght@500;700&display=swap">
 <!-- /FONTS -->
 <link rel="stylesheet" href="style.css">
 </head>
@@ -26,6 +26,7 @@
     <h1 class="logo"><picture><source srcset="assets/logo.webp" type="image/webp"><img src="assets/logo.png" alt="レオパといっしょ" width="720" height="178"></picture></h1>
     <div class="top-right"><button class="sound-btn" id="setBtn" data-action="settings" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button><button class="sound-btn" id="musicBtn" data-action="toggleMusic"></button><button class="sound-btn" id="soundBtn" data-action="toggleSound"></button><div class="coins" id="coins"></div></div>
   </header>
+  <button id="saveWarning" class="act wide" data-action="backup" hidden>未保存の変更があります。控えをとる ›</button>
   <main>
     <section id="view-case" class="view">
       <div class="chips" id="geckoTabs"></div>
@@ -82,6 +83,7 @@
 <script src="js/photo-save.js"></script>
 <script src="js/study.js"></script>
 <script src="js/family.js"></script>
+<script src="js/save-storage.js"></script>
 <script src="js/activities.js"></script>
 <script src="js/app.js"></script>
 </body>

@@ -1088,3 +1088,70 @@ body.sheet-open { overflow: hidden; }
 .walk-card { margin-top: 12px; }
 .walk-card .actions { display: grid; grid-template-columns: 1fr 1fr; }
 #walkNote { min-height: 4em; }
+
+/* はじめてのお世話。小さな画面でも次の操作と案内を一緒に表示する。 */
+.coach { margin-top: 12px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--accent-soft)); }
+.coach p { font-weight: 700; overflow-wrap: anywhere; }
+.coach::before { border-bottom-color: color-mix(in srgb, var(--accent) 60%, var(--accent-soft)); }
+.coach.observe { display: flex; gap: 8px; align-items: center; }
+.coach.observe::before { display: none; }
+.coach.observe .act { min-height: 44px; flex: none; padding-inline: 10px; white-space: nowrap; }
+@media (max-height: 790px) and (max-width: 799px) {
+  body:not(.full-view) .guiding > .tank { max-height: max(156px, calc(100dvh - 478px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px))); }
+  .guiding.view { gap: 8px; }
+  .coach { padding: 7px 10px; }
+  .coach p { font-size: 13px; }
+}
+@media (max-height: 625px) and (max-width: 799px) {
+  body:not(.full-view) .guiding > .tank { max-height: max(145px, calc(100dvh - 415px)); }
+  .guiding .observe-switch button { min-height: 36px; padding: 2px; }
+  .coach { margin-top: 9px; line-height: 1.45; }
+  .coach-step { font-size: 11px; }
+}
+@media (max-width: 365px) {
+  #caseInfo > .actions:first-child { gap: 6px; }
+  .act.care { font-size: 14px; padding-inline: 1px; }
+  .act.care svg.ic-fill { width: 18px; height: 18px; margin-right: .18em; }
+  .coach.observe { display: grid; grid-template-columns: 1fr auto; gap: 0 5px; padding: 5px 8px; }
+  .coach.observe [role=status] { display: contents; }
+  .coach.observe .coach-step { grid-column: 1 / -1; }
+  .coach.observe .act { padding-inline: 7px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .act.glow { animation: none; outline: 3px solid var(--accent); outline-offset: 1px; } }
+
+/* 飼育ノート */
+.care-back, .care-note { margin-top: 10px; }
+.care-note { border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.care-note button { font: inherit; color: var(--ink); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.note-toggle { min-height: 49px; padding: 9px 12px; border-radius: 15px; display: flex; gap: 8px; align-items: center; width: 100%; }
+.care-note .ic { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--good); flex: none; }
+.care-note .ic-fill { stroke: none; fill: currentColor; }
+.note-toggle span { flex: 1; font-weight: 700; font-size: 14px; }
+.note-toggle small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
+.note-toggle b { font-size: 12px; background: var(--surface-2); border-radius: 12px; padding: 3px 8px; text-align: center; max-width: 45%; }
+.note-toggle::after { content: ''; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 3px 0 1px; }
+.note-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-top: 4px; }
+#noteGroups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 9px 9px; }
+#noteGroups p { grid-column: 1/-1; margin: 0 4px 5px; }
+#noteGroups button { display: flex; gap: 5px; align-items: center; padding: 7px 8px; font-size: 13px; line-height: 1.45; font-weight: 700; background: var(--surface-2); border-radius: 11px; min-height: 46px; }
+#noteGroups .ic { height: 18px; width: 18px; }
+#noteGroups b { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#noteGroups button:is([data-filter="health"],[data-filter="ready"],[data-filter="laid"]) { background: var(--accent-soft); }
+#noteGroups button[data-filter=health] .ic { color: var(--warn); }
+#noteGroups button[data-filter=water] .ic { color: var(--info); }
+#noteGroups button:active, .note-toggle:active { box-shadow: inset 0 0 0 2px var(--accent); }
+#noteGroups button:only-child { grid-column: 1/-1; }
+@media (max-width: 365px) {
+  .note-toggle { padding-inline: 8px; gap: 5px; }
+  .note-toggle span { font-size: 13px; }
+  .note-toggle b { font-size: 11px; padding: 3px 6px; }
+  #noteGroups button { gap: 4px; padding-inline: 6px; font-size: 12px; }
+}
+#saveWarning { margin: 0 0 10px; background: var(--accent-soft); border-color: var(--warn); color: var(--ink); }
+.bk-status { border-radius: 14px; background: var(--surface-2); padding: 12px; display: grid; gap: 4px; font-size: 14px; }
+.bk-status p { color: var(--muted); }
+#bkPreview { scroll-margin-block: 10px; }
+.bk-text { min-width: 0; }
+.flat-tank { display: grid; place-items: center; }
+.flat-tank > .gsvg { position: absolute; height: 90%; width: 55%; transform: rotate(-66deg); filter: drop-shadow(-3px 4px 3px #4931124d); }
+.flat-tank small { position: absolute; bottom: 10px; left: 10px; font-size: 11px; color: #503d29; background: #fff9eaeb; padding: 3px 8px; border-radius: 16px; }

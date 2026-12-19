@@ -1,6 +1,5 @@
 /* レオパといっしょ — ゲーム本体
- * この世界のレオパは病気にもならず、死ぬこともない。
- * お世話をさぼっても「しょんぼり」して成長が止まるだけ。
+ * 体調をくずしても病院で元気に戻る。お世話を休んでも死なない。
  */
 (function () {
   'use strict';
@@ -272,43 +271,47 @@
   // ---------- 保存
   // 閉じる直前にも書き切れるように同期圧縮。小さいセーブと書き出し用の控えは従来の形式のまま。
   function toBase64(bytes) {
+    if (bytes.toBase64) return bytes.toBase64();
     let bin = '';
     for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     return btoa(bin);
   }
+  function fromBase64(b64) {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64);
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
   const COMPRESS_AT = 1500000;
-  function storeState(json, packed) {
-    if (json.length < COMPRESS_AT) {
-      try { localStorage.setItem(SAVE_KEY, json); return; }
+  function storeState(json, packed, compact = false) {
+    if (!compact && json.length < COMPRESS_AT) {
+      try { localStorage.setItem(SAVE_KEY, json); return json; }
       catch (e) { if (e.name !== 'QuotaExceededError') throw e; }
     }
     if (!packed) packed = toBase64(fflate.gzipSync(new TextEncoder().encode(json), { level: 1 }));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ gzip: packed, checksum: checksum(packed) }));
+    const raw = JSON.stringify({ gzip: packed, checksum: checksum(packed) });
+    localStorage.setItem(SAVE_KEY, raw);
+    return raw;
   }
   function readState(raw) {
     const data = JSON.parse(raw);
     if (!data?.gzip) return data;
     if (checksum(data.gzip) !== data.checksum) throw Error('セーブの検査に失敗');
-    const bin = atob(data.gzip), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return JSON.parse(new TextDecoder().decode(fflate.gunzipSync(bytes)));
+    const bytes = fromBase64(data.gzip);
+    return LeopaStorage.expand(JSON.parse(new TextDecoder().decode(fflate.gunzipSync(bytes))));
   }
   function load() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) {
-        const s = readState(raw);
-        if (s && (s.v === 1 || s.v === 2)) return migrate(s);
-        throw Error('未対応のセーブ');
-      }
+      if (raw === null) return null;
+      const state = migrate(LeopaStorage.checkState(readState(raw)));
+      movePhotosOut(state);
+      return state;
     } catch (e) {
-      // 読み込めなかった記録を初期データで上書きしない。
-      if (e.name !== 'SecurityError') {
-        saveLocked = true;
-        setTimeout(() => toast('セーブを読みこめません。上書きせずに保存を止めました'), 500);
-      }
+      if (e.name === 'SecurityError') saveWarning();
+      else recoveryMode = saveLocked = true;
+      return null;
     }
-    return null;
   }
   // 古いデータ（見た目の遺伝がない版）を新しい形にそろえる
   function migrate(s) {
@@ -333,8 +336,7 @@
       if (knownMorphs.some(tokens => tokens.includes(id)) || s.geckos.some(g => entry.test(G.normGenes(g.genes), g.tang))) s.dex[id] = true;
     }
     s.secretDex = Object.fromEntries(G.SECRET_MORPHS.filter(m => s.secretDex?.[m.id] || s.geckos.some(g => g.secretMorph === m.id)).map(m => [m.id, true]));
-    movePhotosOut(s);
-    if (!s.tut) s.tut = { step: 99 }; // 前から遊んでいる人にはガイドを出さない
+    if (!Number.isInteger(s.tut?.step) || s.tut.step < 0) s.tut = { step: 99 }; // 前から遊んでいる人にはガイドを出さない
     s.decorInv = s.decorInv || {};
     // 即売の自動売り切れを廃止。自分で購入した印は保つ。
     if (s.expo) {
@@ -390,54 +392,95 @@
   let saveTimer = null;
   // 控えから戻すときや、ほかの画面（別のタブ・ホーム画面のアプリ）が新しく保存したときは、
   // この画面の古いデータで上書きしないように保存を止める
-  let saveLocked = false, saveFailShown = false;
+  let saveLocked = false, saveFailShown = false, recoveryMode = false, reloadPending = false;
+  function saveWarning() {
+    $('#saveWarning').hidden = false;
+    if (!saveFailShown) toast('セーブできません。画面を閉じる前に控えをとってください');
+    saveFailShown = true;
+  }
   const STAMP_KEY = 'leopa-save-stamp';
   const INSTANCE = Math.random().toString(36).slice(2);
   const readStamp = () => { try { return JSON.parse(localStorage.getItem(STAMP_KEY) || 'null'); } catch (e) { return null; } };
-  let lastStamp = (readStamp() || { at: 0 }).at;
+  const firstStamp = readStamp();
+  let lastStamp = firstStamp?.at || 0, lastWriter = firstStamp?.id;
   function otherSavedNewer() {
     const st = readStamp();
-    return !!(st && st.id !== INSTANCE && st.at > lastStamp);
+    // 同じミリ秒での別タブの保存や、端末の時計を戻した場合も区別する。
+    return !!(st && st.id !== INSTANCE && (st.id !== lastWriter || st.at !== lastStamp));
+  }
+  function markSaved() {
+    const at = Date.now();
+    try {
+      localStorage.setItem(STAMP_KEY, JSON.stringify({ id: INSTANCE, at }));
+      lastStamp = at; lastWriter = INSTANCE;
+    } catch (e) { /* 本体の書き込みは完了済み。別タブには本体の storage イベントも届く */ }
+    $('#saveWarning').hidden = true;
+    saveFailShown = false;
   }
   function reloadForNewer() {
-    saveLocked = true;
+    if (reloadPending) return;
+    reloadPending = saveLocked = true;
     if (document.hidden) return;
     toast('ほかの画面で進めたデータがあるので、読みこみなおします');
     setTimeout(() => location.reload(), 1200);
   }
-  let saveRevision = 0;
+  let saveRevision = 0, lastPoint = 0;
+  function collectPhotos(state) {
+    const photos = Object.create(null);
+    for (const a of Object.values(state.albums || {})) for (const e of a.entries) {
+      if (!e.pid) continue;
+      const data = getPhoto(e);
+      if (!data) throw Error('写真が見つかりません');
+      photos[e.pid] = data;
+    }
+    return photos;
+  }
+  function autoPoint(raw) {
+    const at = Date.now();
+    if (!S.welcomed || !S.geckos.length || (lastPoint && at >= lastPoint && at - lastPoint < 10 * MIN)) return;
+    try {
+      const record = { at, raw, check: checksum(raw), photos: collectPhotos(S) };
+      lastPoint = at;
+      LeopaStorage.recovery('put', record).catch(() => { lastPoint = 0; });
+    } catch (e) { /* 写真がそろっていなければ直前の控えを残す */ }
+  }
   async function saveNow(background = false) {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (saveLocked || !S) return;
     if (otherSavedNewer()) { reloadForNewer(); return; }
     try {
       window.LeopaFamily.sync(S);
-      const revision = ++saveRevision, json = JSON.stringify(S);
+      const revision = ++saveRevision, snapshot = LeopaStorage.snapshot(S);
+      const json = JSON.stringify(snapshot);
       let packed;
       // 通常の自動保存はブラウザの圧縮処理に任せる。待っている間の即時保存や別タブを優先。
-      if (background && json.length >= COMPRESS_AT && window.CompressionStream) {
+      if (background && (snapshot !== S || json.length >= COMPRESS_AT) && window.CompressionStream) {
         try { packed = (await gzipB64(json)).b64; } catch (e) { /* 同期圧縮に切り替える */ }
         if (saveLocked || revision !== saveRevision) return;
         if (otherSavedNewer()) { reloadForNewer(); return; }
       }
-      storeState(json, packed);
-      lastStamp = Date.now();
-      localStorage.setItem(STAMP_KEY, JSON.stringify({ id: INSTANCE, at: lastStamp }));
-      saveFailShown = false;
-    } catch (e) {
-      // 容量いっぱいなど。だまって失敗すると進みが消えてしまうので、一度だけ知らせる
-      if (!saveFailShown) { saveFailShown = true; toast('セーブできませんでした。アルバムの写真を減らすか、「セーブデータの控え」をとってください'); }
-    }
+      const raw = storeState(json, packed, snapshot !== S);
+      markSaved();
+      autoPoint(raw);
+    } catch (e) { saveWarning(); }
   }
   window.__leopaSave = () => ({ INSTANCE, lastStamp, stamp: readStamp(), saveLocked }); // 動作確認用
-  window.addEventListener('storage', e => { if (e.key === STAMP_KEY && otherSavedNewer()) reloadForNewer(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && saveLocked && otherSavedNewer()) location.reload(); });
+  window.addEventListener('storage', e => {
+    if (saveLocked) return;
+    if ((e.key === STAMP_KEY && otherSavedNewer()) ||
+        (e.key === SAVE_KEY && e.newValue !== null && localStorage.getItem(SAVE_KEY) === e.newValue)) reloadForNewer();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && reloadPending) location.reload(); });
   function save() { if (!saveTimer) saveTimer = setTimeout(() => saveNow(true), 1500); }
-  window.addEventListener('pagehide', () => saveNow());
+  // モバイルでは visibilitychange と pagehide が続けて届く。同じ状態を二度圧縮しない。
+  let savedOnHide = false;
+  window.addEventListener('pagehide', () => { if (!savedOnHide || saveTimer) saveNow(); });
   // アルバムの写真は、ふだんのデータとは別に1枚ずつしまう（保存を軽くするため）
   const PHOTO_KEY = id => 'leopa-photo-' + id;
   function putPhoto(dataUrl) {
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const base = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    let id = base, suffix = 1;
+    while (localStorage.getItem(PHOTO_KEY(id)) !== null) id = base + '-' + suffix++;
     localStorage.setItem(PHOTO_KEY(id), dataUrl);
     return id;
   }
@@ -550,7 +593,10 @@
     for (const e of S.layBox || []) e.hatchAt = e.laidAt + (e.hatchAt - e.laidAt) * ratio;
     S.speed = next;
   }
+  // 長い留守のあとの体重・日数の節目は全件をアルバムに残し、通知だけまとめる。
+  let milestones = null;
   function simulate(now) {
+    milestones = [];
     if (S.speed36Until && now >= S.speed36Until) {
       const until = S.speed36Until;
       if (S.lastTick < until) simulateWithSitter(until);
@@ -558,6 +604,9 @@
       S.speed36Until = 0;
     }
     simulateWithSitter(now);
+    if (milestones.length > 2) toast(`成長の記録が${milestones.length}件増えました。アルバムを見てね`);
+    else milestones.forEach(toast);
+    milestones = null;
   }
   function simulateWithSitter(now) {
     const sitter = S.sitter;
@@ -590,8 +639,9 @@
       }
       for (const g of S.geckos) checkSick(g, dtH * HOUR, now);
       S.lastTick = now;
+      const day = weightDay(now);
       for (const g of S.geckos) {
-        recordWeight(g, now); checkMilestones(g);
+        recordWeight(g, now, day); checkMilestones(g);
         if (!g.weekAt) g.weekAt = now;
         else if (now - g.weekAt >= 7 * DAYMS) { g.weekAt = now; memo(g, `1週間の記録：体重 ${weightOf(g)}g ・ ${STAGE_LABEL[stageOf(g)]}`, true); }
       }
@@ -848,6 +898,7 @@
   const secretArtAttr = id => id !== YOKOZUNA.id && G.secretMorph(id) ? ` data-secret-art="${id}"` : '';
   function killViewer() { if (viewer) { try { viewer.destroy(); } catch (e) {} viewer = null; } }
   function closeSheet() {
+    if (!S?.welcomed && !recoveryMode && $('#bkIn')) { welcome(); return; }
     killViewer(); $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
     $('#app').inert = false; document.body.classList.remove('sheet-open');
     if (sheetReturnFocus && sheetReturnFocus.isConnected) sheetReturnFocus.focus({ preventScroll: true });
@@ -877,7 +928,8 @@
   function initTank() {
     const box = $('#tank3d');
     if (!L3.supported) {
-      box.innerHTML = '<p class="tank-empty">この端末では3D表示ができません。お世話はボタンからできます。</p>';
+      box.classList.add('flat-tank');
+      $('.full-shutter').hidden = true;
       return;
     }
     tank = L3.createTank(box, {
@@ -900,7 +952,17 @@
     if (tankGid && (!g || tankGid !== g.id)) { flushFoods(); showHandBar(false); if (pairScene && (!g || g.id !== pairScene.mom)) finishPairScene(true); }
     tankGid = g ? g.id : null;
     $('#tankEmpty').hidden = !!g;
-    if (!tank) return;
+    if (!tank) {
+      // WebGLを利用できない端末にも、個体の色・模様と現在の温度を表示する。
+      const box = $('#tank3d'), look = g && lookOf(g);
+      const key = look ? L3.photoKey(look) : '';
+      if (box.dataset.look !== key) {
+        box.dataset.look = key;
+        box.innerHTML = look ? A.gecko(look, look) + '<small>イラスト表示</small>' : '';
+      }
+      renderThermo(g);
+      return;
+    }
     const cage = playSession ? { size: 'big', theme: 'wood' } : g ? cageOf(g) : null;
     tank.setGecko(g ? lookOf(g) : null);
     tank.setCage(cage);
@@ -917,6 +979,9 @@
     tankCondition(g);
     tank.setClock(clockNow(), seasonNow());
     if (g && tank.setHeat) tank.setHeat(heatOf(g));
+    renderThermo(g);
+  }
+  function renderThermo(g) {
     const th = $('.thermo');
     if (th) th.innerHTML = `<span class="t-when">${SEASON_JA[seasonNow()]}の${timeJa(clockNow())}${g ? ` ・ <span class="t-hum${humidOf(g) < 45 ? ' low' : ''}">湿度 ${humidOf(g)}%</span>` : ''}</span><span class="t-temps"><span class="t-hot">${window.LKids && LKids.on ? 'あったか' : '暖かい側'} ${g ? heatOf(g) : 32}℃</span> ／ <span class="t-cool">${window.LKids && LKids.on ? 'すずしい' : '涼しい側'} ${coolTemp()}℃</span></span>`;
   }
@@ -944,8 +1009,12 @@
     if (next.done) { photoBusy = false; return; }
     const [key, look] = next.value;
     photoQueue.delete(key);
-    const url = L3.photo(look);
-    document.querySelectorAll(`img[data-photo="${key}"]`).forEach(img => { img.src = url; img.classList.remove('photo-wait'); });
+    const targets = document.querySelectorAll(`img[data-photo="${key}"]`);
+    // 撮影を待っている間に閉じたシートの分は描画しない。
+    if (targets.length) {
+      const url = L3.photo(look);
+      targets.forEach(img => { img.src = url; img.classList.remove('photo-wait'); });
+    }
     setTimeout(pumpPhotos, 30);
   }
 
@@ -981,7 +1050,7 @@
   const hasDish = g => decorOf(g).some(d => L3.DECOR[d.t] && L3.DECOR[d.t].drink);
   const hasWet = g => decorOf(g).some(d => /^wet/.test(d.t));
   // 水のよごれは実時間で48時間（ゲームの速さに関係なし）
-  const waterDirty = (g, now) => hasDish(g) && now - (g.waterAt || now) > 48 * HOUR;
+  const waterDirty = (g, now) => now - (g.waterAt || now) > 48 * HOUR && hasDish(g);
   // 湿度：ウェットシェルターと水入れ、しっとりケアで上がる
   function humidOf(g, now) {
     now = now || Date.now();
@@ -1027,7 +1096,6 @@
   // ふれあう前に、いまさわってもいいかを確かめる
   function careCheck(g, then) {
     const now = Date.now();
-    if (tutStep() >= 0) return then();
     if (g.shedUntil) return careWarn(g, 'shed', then);
     if (now - (g.adopted || 0) < realDays(7) && !g.newOk && !g.starter) return careWarn(g, 'newcomer', then);
     if (g.fedAt && now - g.fedAt < realDays(30 / 1440)) return careWarn(g, 'meal', then);
@@ -1640,7 +1708,7 @@
   // ---------- 操作
   const ACTIONS = {
     tab(t) { if (editing) setEditing(null); switchView(t.dataset.view); },
-    select(t) { if (editing) setEditing(null); S.selected = t.dataset.id; tipIndex = (tipIndex + 1) % TIPS.length; renderView(); },
+    select(t) { resetCarePosition(); if (editing) setEditing(null); S.selected = t.dataset.id; tipIndex = (tipIndex + 1) % TIPS.length; renderView(); },
     closeSheet() { closeSheet(); },
 
     feedMenu() {
@@ -1765,6 +1833,7 @@
       g.left = [];
       learn('leftover');
       closeSheet();
+      tutAdvance('cleaned');
       toast(`食べ残しを${n}ひき取り出しました。コオロギは、寝ているレオパをかじることがあるよ`);
       renderView(); save();
     },
@@ -1772,7 +1841,11 @@
       const g = selected();
       if (!g) return;
       closeSheet();
-      if (g.poop === 0 && g.clean >= 95) { toast('もうピカピカです'); return; }
+      if (g.poop === 0 && g.clean >= 95) {
+        // 初回はきれいなことを確認するだけでも進める。実績やコインは増やさない。
+        if (tutStep() === 1) { tutAdvance('cleaned'); renderView(); save(); }
+        toast('もうピカピカです'); return;
+      }
       if (g.clean < 70 || g.poop > 0) S.coins += 2;
       g.clean = 100;
       g.poop = 0;
@@ -1785,7 +1858,7 @@
       if (pairScene) return;
       const g = selected();
       if (!g) return;
-      if (!tank || !tank.startHandling) { handleReward(g); return; }
+      if (!tank || !tank.startHandling) { careCheck(g, () => handleReward(g)); return; }
       if (tank.handling()) { tank.handCmd('down'); return; }
       careCheck(g, () => {
         if (!tank || tank.handling()) return;
@@ -1927,7 +2000,7 @@
         S.sitter = normalizeSitter({ startedAt: now, until: now + SITTER_SPAN });
         sitterCare(now);
       }
-      saveNow(); sitterReport();
+      sitterReport(); // 報告の既読も含めて1回だけ保存
     },
     pairPlanner(t) { openPairPlanner(t.dataset.mode); },
     pairPlanMode(t) { pairPlan.mode = t.dataset.mode === 'target' ? 'target' : 'parents'; pairPlan.limit = PAIR_PAGE; renderPairPlanner(); },
@@ -2397,12 +2470,17 @@
     reset() {
       if (tank) tank.takeFoods();
       tankGid = null;
-      try { Object.keys(localStorage).filter(k => k.startsWith('leopa-photo-')).forEach(k => localStorage.removeItem(k)); } catch (e) { /* noop */ }
+      const previous = S;
       freshState();
-      closeSheet();
-      saveNow();
-      switchView('case');
       S.introInstall = 1;
+      saveNow();
+      if (saveFailShown || saveLocked) { S = previous; return; }
+      lastPoint = 0;
+      LeopaStorage.recovery('clear').catch(() => {});
+      removeOldPhotos(new Set());
+      careReturn = null; careFilter = 'all'; careQuery = ''; noteOpen = welcomeBack = false;
+      closeSheet();
+      switchView('case');
       firstRun();
     },
     welcomeDone() { S.welcomed = true; save(); closeSheet(); },
@@ -2417,7 +2495,10 @@
     const fn = ACTIONS[t.dataset.action];
     if (fn) {
       ev.preventDefault();
-      if (saveLocked || otherSavedNewer()) { reloadForNewer(); return; }
+      if (recoveryMode) {
+        if (!['bkCheck', 'bkFile', 'bkRestore', 'bkAuto', 'bkReload'].includes(t.dataset.action)) return;
+        if (otherSavedNewer()) { reloadForNewer(); return; }
+      } else if (saveLocked || otherSavedNewer()) { reloadForNewer(); return; }
       if (playSession && ['tab', 'select', 'feedMenu', 'camera', 'fullShoot', 'heater', 'handle'].includes(t.dataset.action)) finishWalk(true);
       fn(t, ev);
     }
@@ -2476,7 +2557,7 @@
       else ACTIONS.starterDone();
     }
   });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !recoveryMode && !$('#sheet').hidden) closeSheet(); });
 
   // ======================================================
   // 画面
@@ -2557,6 +2638,10 @@
 
   // ボタンのアイコン（線画。色は文字の色）
   const ICONS = {
+    notebook: '<rect x="5" y="3" width="15" height="18" rx="2.5"/><path d="M3 7h4M3 12h4M3 17h4M11 8h5M11 12h4"/>',
+    drop: '<path d="M12 2c-2 4-7 8-7 13a7 7 0 0 0 14 0c0-5-5-9-7-13Z"/><path d="M9 15a3 3 0 0 0 2 3"/>',
+    egg: '<path d="M19 14a7 7 0 0 1-14 0C5 9 8.5 3 12 3s7 6 7 11Z"/><path d="m5.6 11 4 2 3-3 2 2 3.4-3"/>',
+    leaf: '<path d="M5 18C-1 4 16 7 20 3c2 12-4 19-15 15Zm-2 3 11-10"/>',
     feed: '<path d="M6 3v7a2 2 0 0 0 4 0V3M8 10v11M17 3c-2 2-2.5 5-2.5 8h3V21"/>',
     clean: '<path d="M14 3l-4 9M7 12h10l-1.5 9h-7z"/><path d="M10 16v2M14 16v2"/>',
     hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16"/>',
@@ -2586,7 +2671,8 @@
   function renderCase() {
     const now = Date.now();
     const g = selected();
-    $('#caseTools').hidden = !g || !!editing;
+    $('#view-case').classList.toggle('guiding', !!g && !editing && !playSession && tutStep() >= 0);
+    $('#caseTools').hidden = !g || !!editing || !tank;
     syncObserveControls();
     const tabs = $('#geckoTabs'), index = S.geckos.indexOf(g);
     const start = S.geckos.length > 100 ? Math.max(0, index - 12) : 0;
@@ -2623,6 +2709,8 @@
         <button class="act care${tutGlow('clean')}" data-action="clean">${ic('clean')}おそうじ</button>
         <button class="act care${tutGlow('handle')}" data-action="handle">${ic('hand')}ふれあう</button>
       </div>
+      ${tutCoach(g)}
+      ${careNote(now)}
       <div class="case-quick-actions">
         <button class="act" data-action="camera">写真を撮る</button>
         <button class="act" data-action="album">アルバム</button>
@@ -2631,7 +2719,6 @@
       ${g.secretMorph === PHOENIX.id && L3.supported ? '<button class="act wide phoenix-replay" data-action="phoenixShow">炎の翼を見る</button>' : ''}
       <div class="activity-entry"><button class="act" data-action="careMenu">みんなのお世話</button><button class="act" data-action="walkStart">おさんぽ</button></div>
       ${sitterCard(now)}
-      ${tutCoach()}
       ${g.shedUntil ? '<button class="act wide mist" data-action="mist">しっとりケアで脱皮をうながす</button>' : ''}
       ${g.stuckShed ? '<button class="act wide mist" data-action="soak">ぬるま湯ケアで、のこった皮をとる</button>' : ''}
       ${installCard()}
@@ -3030,7 +3117,7 @@
           <span class="row-side price">${price.toLocaleString('ja-JP')}<span class="sr">コイン</span></span>
         </button>` : `<p class="muted small">卵を最大の${INCUBATOR_MAX}こまで入れられます。</p>`}
       <h3 class="h3">せってい</h3>
-      <div class="danger-zone">${isStandalone() || inFrame ? '' : '<button class="act ghost sm" data-action="installMenu">ホーム画面に追加</button>'}<button class="act ghost sm" data-action="giftMenu">ギフトコード</button><button class="act ghost sm" data-action="usageTerms">利用条件</button><button class="act ghost sm" data-action="credits">素材のクレジット</button><button class="act ghost sm" data-action="notifyMenu">おしらせ通知</button><button class="act ghost sm" data-action="backup">セーブデータの控え</button><button class="act ghost sm" data-action="resetMenu">はじめからあそぶ</button></div>`;
+      <div class="danger-zone">${isStandalone() || hideInstallHelp ? '' : '<button class="act ghost sm" data-action="installMenu">ホーム画面に追加</button>'}<button class="act ghost sm" data-action="giftMenu">ギフトコード</button><button class="act ghost sm" data-action="usageTerms">利用条件</button><button class="act ghost sm" data-action="credits">素材のクレジット</button><button class="act ghost sm" data-action="notifyMenu">おしらせ通知</button><button class="act ghost sm" data-action="backup">セーブデータの控え</button><button class="act ghost sm" data-action="resetMenu">はじめからあそぶ</button></div>`;
       },
     };
     setHTML($('#view-shop'), `<h2 class="h2">ショップ</h2>${tabs}${(sec[tab] || sec.leopa)()}`);
@@ -3105,7 +3192,7 @@
 
   // ---- はじめて開いたとき：①ホーム画面に追加 → ②文字モード → ようこそ
   function firstRun() {
-    if (!S.introInstall && !isStandalone() && !inFrame) firstInstall();
+    if (!S.introInstall && !isStandalone() && !hideInstallHelp) firstInstall();
     else if (!S.introMode) firstMode();
     else welcome();
   }
@@ -3156,9 +3243,10 @@
         <li><b>ごはん・おそうじ・ふれあう</b>で毎日お世話。アプリを閉じていても時間は流れます。</li>
         <li>アダルトになったら<b>ペアリング</b>。卵の温度で性別が変わります。</li>
         <li>いろいろなモルフを生み出して<b>図鑑</b>を埋めよう。</li>
-        <li>この世界のレオパは病気にならず、ずっと元気です。お世話をわすれても、しょんぼりするだけ。</li>
+        <li>体調をくずしても、どうぶつ病院で元気に戻れます。お世話をお休みしても、いなくなりません。</li>
       </ul>
-      <button class="act primary" data-action="${S.geckos.length ? 'welcomeDone' : 'starterList'}">${S.geckos.length ? 'はじめる' : 'ショップへ行く'}</button></div>`);
+      <button class="act primary" data-action="${S.geckos.length ? 'welcomeDone' : 'starterList'}">${S.geckos.length ? 'はじめる' : 'ショップへ行く'}</button>
+      <button class="act ghost wide" data-action="backup">控えからつづける</button></div>`);
   }
   // ---- はじめてのおむかえ（2匹までプレゼント）
   function starterList() {
@@ -3217,35 +3305,113 @@
   // ======================================================
   // ---- みんなのお世話（開いたときだけ一覧を表示）
   const ACTIVITIES = window.LeopaActivities;
-  let careFilter = 'all', careQuery = '';
-  const CARE_FILTERS = [['all', '全員'], ['need', 'お世話が必要'], ['food', 'ごはん'], ['clean', 'おそうじ'], ['shed', '脱皮'], ['health', '体調'], ['favorite', 'お気に入り']];
-  function careTags(g) {
+  // 飼育ノートと一覧は同じ条件を使う。一覧の位置と留守明けの案内だけを画面内で覚える。
+  let careFilter = 'all', careQuery = '', careReturn = null, noteOpen = false, welcomeBack = false;
+  const CARE_TYPES = [
+    ['health', '体調を確認', 'heart', g => !!g.sick],
+    ['shed', '脱皮', 'leaf', g => !!(g.shedUntil || g.stuckShed)],
+    ['water', '水替え', 'drop', waterDirty],
+    ['food', 'ごはん', 'feed', g => g.hunger < 60],
+    ['clean', 'おそうじ', 'clean', g => g.poop > 0 || g.clean < 70 || !!g.left?.length],
+  ];
+  const CARE_FILTERS = [['all', '全員'], ['need', 'お世話が必要'], ...CARE_TYPES, ['favorite', 'お気に入り']];
+  function careCounts(now) {
+    const counts = { need: 0, ready: S.eggs.filter(e => now >= e.hatchAt).length, laid: S.layBox.length };
+    for (const [key] of CARE_TYPES) counts[key] = 0;
+    for (const g of S.geckos) {
+      let need = false;
+      for (const [key, , , test] of CARE_TYPES) if (test(g, now)) { counts[key]++; need = true; }
+      if (need) counts.need++;
+    }
+    return counts;
+  }
+  function careNote(now) {
+    const back = careReturn ? '<button class="act wide care-back" data-action="careBack">‹ お世話の一覧にもどる</button>' : '';
+    if (!S.welcomed) return back;
+    const counts = careCounts(now);
+    const eggs = counts.ready + counts.laid;
+    const summary = [counts.need ? `${counts.need}匹` : '', eggs ? `卵 ${eggs}こ` : ''].filter(Boolean).join('・');
+    const groups = [CARE_TYPES[0], ['ready', 'ふ化待ち', 'egg'], ['laid', '産卵床', 'egg'], ...CARE_TYPES.slice(1)];
+    const buttons = groups.filter(([k]) => counts[k]).map(([key, label, icon]) =>
+      `<button data-action="noteGroup" data-filter="${key}">${ic(icon)}<span>${label}</span><b>${counts[key]}${icon === 'egg' ? 'こ' : '匹'}</b></button>`).join('');
+    return back + `<div class="care-note">
+      <button class="note-toggle" data-action="noteToggle" aria-expanded="${noteOpen}" aria-controls="noteGroups">
+        ${ic('notebook')}<span>${welcomeBack ? '<small>おかえりなさい</small>' : ''}きょうの飼育ノート</span>
+        <b>${summary || 'みんな元気'}</b>
+      </button>
+      <div id="noteGroups"${noteOpen ? '' : ' hidden'}>${buttons || '<p class="small">いま必要なお世話はありません。ゆっくり見守ろう。</p>'}</div>
+    </div>`;
+  }
+  ACTIONS.noteToggle = () => {
+    noteOpen = !noteOpen;
+    if (!noteOpen) welcomeBack = false;
+    renderCase();
+    $('[data-action=noteToggle]')?.focus({ preventScroll: true });
+  };
+  ACTIONS.noteGroup = t => {
+    const key = t.dataset.filter;
+    welcomeBack = false;
+    if (key === 'ready' || key === 'laid') {
+      switchView('eggs');
+      const target = $(key === 'ready' ? '.egg-card.ready' : '.laybox');
+      if (target) {
+        target.scrollIntoView({ block: 'center' });
+        $('button:not(:disabled)', target)?.focus({ preventScroll: true });
+      }
+    } else if (CARE_TYPES.some(([k]) => k === key)) {
+      careQuery = ''; careFilter = key; resetCarePosition();
+      careMenu();
+    }
+  };
+  function careTags(g, now) {
     const tags = [];
-    if (g.sick) tags.push(['health', '体調を確認']);
-    if (g.hunger < 60) tags.push(['food', 'ごはん']);
-    if (g.poop > 0 || g.clean < 70 || g.left?.length) tags.push(['clean', 'おそうじ']);
-    if (waterDirty(g, Date.now())) tags.push(['water', '水替え']);
-    if (g.shedUntil || g.stuckShed) tags.push(['shed', g.stuckShed ? '皮がのこっている' : '脱皮中']);
+    for (const [key, label, , test] of CARE_TYPES) if (test(g, now)) {
+      tags.push(key === 'shed' ? (g.stuckShed ? '皮がのこっている' : '脱皮中') : label);
+    }
     return tags;
   }
+  // 名前とモルフは検索中にだけ使い回す。体調は一覧を描くたびに判定する。
+  let careNames = null;
   function careRows(page = 0) {
-    const favorites = new Set(S.favorites);
-    const query = nameKey(careQuery);
-    const rows = S.geckos.map(g => ({ g, tags: careTags(g) })).filter(({ g, tags }) =>
-      (!query || nameKey(g.name + ' ' + nameOf(g)).includes(query)) &&
-      (careFilter === 'all' || careFilter === 'favorite' && favorites.has(g.id) || careFilter === 'need' && tags.length || tags.some(([key]) => key === careFilter)));
+    const favorites = new Set(S.favorites), now = Date.now(), query = nameKey(careQuery);
+    const test = CARE_TYPES.find(([key]) => key === careFilter)?.[3];
+    const rows = S.geckos.filter(g => {
+      if (careFilter === 'favorite' && !favorites.has(g.id)) return false;
+      if (test && !test(g, now)) return false;
+      if (careFilter === 'need' && !CARE_TYPES.some(type => type[3](g, now))) return false;
+      if (!query) return true;
+      if (!careNames.has(g)) careNames.set(g, nameKey(g.name + ' ' + nameOf(g)));
+      return careNames.get(g).includes(query);
+    });
     $('#careCount').textContent = `${rows.length} / ${S.geckos.length}匹`;
-    if (!rows.length) { setHTML($('#careRows'), '<p class="notice">当てはまる子はいません。</p>'); return; }
-    fillList($('#careRows'), rows, ({ g, tags }) => `<div class="care-person">
-      <button class="care-person-main" data-action="careSelect" data-id="${esc(g.id)}">${A.swatch(g)}<span><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}</small><small>おなか ${Math.round(g.hunger)} ・ きれい ${Math.round(g.clean)} ・ ${weightOf(g)}g</small><span class="tags">${tags.length ? tags.map(([, n]) => `<span class="tag warn">${n}</span>`).join('') : '<span class="tag good">のんびり見守ろう</span>'}</span></span><span aria-hidden="true">›</span></button>
-      <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${favorites.has(g.id)}">${favorites.has(g.id) ? '★' : '☆'}</button></div>`, page);
+    const list = $('#careRows');
+    if (!rows.length) { list.dataset.page = 0; setHTML(list, '<p class="notice">当てはまる子はいません。</p>'); return; }
+    fillList(list, rows, g => {
+      const tags = careTags(g, now);
+      return `<div class="care-person">
+        <button class="care-person-main" data-action="careSelect" data-id="${esc(g.id)}">${A.swatch(g)}<span><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}</small><small>おなか ${Math.round(g.hunger)} ・ きれい ${Math.round(g.clean)} ・ ${weightOf(g)}g</small><span class="tags">${tags.length ? tags.map(n => `<span class="tag warn">${n}</span>`).join('') : '<span class="tag good">のんびり見守ろう</span>'}</span></span><span aria-hidden="true">›</span></button>
+        <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${favorites.has(g.id)}">${favorites.has(g.id) ? '★' : '☆'}</button></div>`;
+    }, page);
   }
   function careMenu() {
     ACTIVITIES.normalize(S);
+    careNames = new WeakMap();
     openSheet(`<h3 class="sheet-title">みんなのお世話</h3><p class="small">名前を押すと、その子のケースへ。☆でお気に入りにできます。</p><label class="field-label" for="careSearch">名前・モルフで探す</label><input id="careSearch" type="search" value="${esc(careQuery)}" placeholder="名前・モルフ" autocomplete="off"><div class="activity-filters" role="group" aria-label="お世話の種類">${CARE_FILTERS.map(([key, n]) => `<button class="chip" data-action="careFilter" data-filter="${key}" aria-pressed="${key === careFilter}">${n}</button>`).join('')}</div><p class="muted small" id="careCount" aria-live="polite"></p><div id="careRows"></div><button class="act wide" data-action="closeSheet">とじる</button>`, { focus: false });
-    careRows();
+    careRows(careReturn?.page);
+    if (careReturn) {
+      const pos = careReturn;
+      $('#sheetBody').scrollTop = pos.top;
+      const row = Array.from(document.querySelectorAll('[data-action=careSelect]')).find(t => t.dataset.id === pos.id);
+      row?.focus({ preventScroll: true });
+    }
   }
-  document.addEventListener('input', ev => { if (ev.target.id === 'careSearch') { careQuery = ev.target.value; careRows(); } });
+  function resetCarePosition() {
+    careReturn = null;
+    if ($('.care-back')) renderCase();
+  }
+  document.addEventListener('input', ev => {
+    if (ev.target.id === 'careSearch') { resetCarePosition(); careQuery = ev.target.value; careRows(); }
+  });
 
   // ---- 繁殖の目標。親が旅立っても目標は残す。
   function saveBreedingGoal(target, mom = '', dad = '') {
@@ -3334,7 +3500,7 @@
   });
 
   Object.assign(ACTIONS, {
-    careMenu,
+    careMenu, careBack: careMenu,
     sumoWear(t) {
       const g = selected(), item = t.dataset.item;
       if (!isYokozuna(g) || !SUMO_WEAR.some(([id]) => id === item)) return;
@@ -3361,9 +3527,14 @@
       if (tank.startPhoenix()) $('#tank3d').scrollIntoView({ block: 'nearest' });
       else if (tank._st.act?.type !== 'phoenix') toast('お世話を終え、広いところに出てから、もう一度押してね');
     },
-    careFilter(t) { if (!CARE_FILTERS.some(([k]) => k === t.dataset.filter)) return; careFilter = t.dataset.filter; for (const b of document.querySelectorAll('[data-action=careFilter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === careFilter)); careRows(); },
-    favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); saveNow(true); careRows($('#careRows').dataset.page); },
-    careSelect(t) { if (!S.geckos.some(g => g.id === t.dataset.id)) return; finishWalk(true); if (editing) setEditing(null); S.selected = t.dataset.id; closeSheet(); switchView('case'); saveNow(true); },
+    careFilter(t) { if (!CARE_FILTERS.some(([k]) => k === t.dataset.filter)) return; resetCarePosition(); careFilter = t.dataset.filter; for (const b of document.querySelectorAll('[data-action=careFilter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === careFilter)); careRows(); },
+    favorite(t) { const id = t.dataset.id; if (!S.geckos.some(g => g.id === id)) return; S.favorites = S.favorites.includes(id) ? S.favorites.filter(x => x !== id) : S.favorites.concat(id); save(); careRows($('#careRows').dataset.page); },
+    careSelect(t) {
+      if (!S.geckos.some(g => g.id === t.dataset.id)) return;
+      careReturn = { page: Number($('#careRows').dataset.page), top: $('#sheetBody').scrollTop, id: t.dataset.id };
+      finishWalk(true); if (editing) setEditing(null);
+      S.selected = t.dataset.id; closeSheet(); switchView('case'); save();
+    },
     goalSave() { saveBreedingGoal(pairPlan.target, pairPlan.mode === 'parents' ? pairPlan.mom : '', pairPlan.mode === 'parents' ? pairPlan.dad : ''); },
     dexGoal(t) { saveBreedingGoal(t.dataset.target); },
     breedingGoals: breedingGoalsMenu,
@@ -3399,19 +3570,27 @@
     return S.daily;
   }
   function yesterdayKey() { const d = new Date(Date.now() - 86400000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
-  // ---- はじめてのお世話ガイド（ごはん → おそうじ → ふれあう）
+  // 食後は手に乗せず、そっと観察する。旧版のステップ番号・完了扱いと共通。
   const TUT = [
-    { key: 'fed', btn: 'feed', text: 'まずは「ごはん」をあげてみよう。コオロギを入れると、レオパが追いかけて食べます' },
-    { key: 'cleaned', btn: 'clean', text: '食べてしばらくすると、ケースの隅にフンが出ます。フンをタップするか「おそうじ」できれいにしよう' },
-    { key: 'handled', btn: 'handle', text: 'さいごに「ふれあう」で手に乗せてみよう。なれ度が上がります' },
+    { key: 'fed', btn: 'feed', text: g => `「ごはん」で、${esc(g.name)}にコオロギをあげよう。` },
+    { key: 'cleaned', btn: 'clean', text: () => '「おそうじ」でケースをふこう。きれいなら確認だけでOK！' },
+    { key: 'observed', text: () => '食後はそっと見守ろう。ふれあいはあとで。' },
   ];
   const tutStep = () => (S.tut && S.tut.step < TUT.length ? S.tut.step : -1);
   const tutGlow = btn => { const i = tutStep(); return i >= 0 && TUT[i].btn === btn ? ' glow' : ''; };
-  function tutCoach() {
+  function tutCoach(g) {
     const i = tutStep();
     if (i < 0) return '';
-    return `<div class="coach" style="--arrow:${['16.6%', '50%', '83.3%'][i]}"><span class="coach-step">はじめてのお世話 ${i + 1} / ${TUT.length}</span><p>${TUT[i].text}</p></div>`;
+    return `<div class="coach${i === 2 ? ' observe' : ''}" style="--arrow:${i === 0 ? '16.6%' : '50%'}">
+      <div role="status"><span class="coach-step">はじめてのお世話 ${i + 1} / ${TUT.length}</span>
+      <p>${TUT[i].text(g)}</p></div>
+      ${i === 2 ? '<button class="act sm primary" data-action="tutObserve">見守ったよ</button>' : ''}
+    </div>`;
   }
+  ACTIONS.tutObserve = () => {
+    if (tutStep() !== 2) return;
+    tutAdvance('observed'); renderView(); save();
+  };
   function tutAdvance(key) {
     const i = tutStep();
     if (i < 0 || TUT[i].key !== key) return;
@@ -4063,8 +4242,9 @@
         let pid;
         try { pid = putPhoto(img); } catch (err) { toast('保存できる写真がいっぱいです。いらない写真を消してね'); return; }
         a.entries.push({ t: Date.now(), text: `${stageOf(g) === 'baby' ? 'ベビー' : stageOf(g) === 'young' ? 'ヤング' : 'アダルト'}のころの一枚`, pid });
+        saveNow();
+        if (saveFailShown || saveLocked) { dropPhoto(a.entries.pop()); return; }
         sfx('tap');
-        try { save(); } catch (e) { /* 保存がいっぱいでも遊べる */ }
         toast('アルバムに写真を追加しました');
         openAlbum(g.id);
       }, 450);
@@ -4073,40 +4253,39 @@
       const a = S.albums && S.albums[t.dataset.id];
       const i = Number(t.dataset.i);
       if (!a || !a.entries[i] || !(a.entries[i].img || a.entries[i].pid)) return;
-      dropPhoto(a.entries[i]);
-      a.entries.splice(i, 1);
-      save();
+      const [photo] = a.entries.splice(i, 1);
+      saveNow();
+      if (saveLocked || saveFailShown) a.entries.splice(i, 0, photo);
+      else dropPhoto(photo);
       openAlbum(t.dataset.id);
     },
   });
 
   // ======================================================
   // セーブデータの書き出し・読み込み（控え）
-  // 形式: "LEOPA1:" + 圧縮した JSON（base64）+ ":" + 検査用の数字
+  // LEOPA2（gzip または未圧縮の JSON と検査値）。LEOPA1 も読み込む。
   // ======================================================
   function checksum(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   async function gzipB64(text) {
-    const bytes = new TextEncoder().encode(text);
-    let out = bytes;
+    let out;
     if (window.CompressionStream) {
-      const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const cs = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
       out = new Uint8Array(await new Response(cs).arrayBuffer());
     }
-    return { b64: toBase64(out), gz: !!window.CompressionStream };
+    return { b64: toBase64(out || new TextEncoder().encode(text)), gz: !!window.CompressionStream };
   }
   async function ungzipB64(b64, gz) {
     while (b64.length % 4) b64 += '=';
-    const bin = atob(b64), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const bytes = fromBase64(b64);
     if (!gz) return new TextDecoder().decode(bytes);
     if (!window.DecompressionStream) return new TextDecoder().decode(fflate.gunzipSync(bytes));
     const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return new TextDecoder().decode(await new Response(ds).arrayBuffer());
   }
   async function exportSave() {
-    saveNow();
-    const photos = {};
-    for (const a of Object.values(S.albums || {})) for (const e of a.entries) if (e.pid) { const d = getPhoto(e); if (d) photos[e.pid] = d; }
-    const json = JSON.stringify({ app: 'leopa', at: Date.now(), save: S, photos });
+    // 保存容量が足りないときも、メモリ上の最新データをそのまま書き出す。
+    window.LeopaFamily.sync(S);
+    const json = JSON.stringify({ app: 'leopa', at: Date.now(), save: S, photos: collectPhotos(S) });
     const { b64, gz } = await gzipB64(json);
     // 「+」「/」「=」はアプリによって変わりやすいので、使わない形にする
     const safe = b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -4135,29 +4314,124 @@
     }
     let obj;
     try { obj = JSON.parse(await ungzipB64(found.b64.replace(/-/g, '+').replace(/_/g, '/'), found.kind === 'g')); } catch (e) { throw new Error('控えをひらけませんでした'); }
-    if (!obj || obj.app !== 'leopa' || !obj.save || !Array.isArray(obj.save.geckos) || !(obj.save.v === 1 || obj.save.v === 2)) throw new Error('この控えは読みこめません');
+    if (obj?.app !== 'leopa') throw new Error('この控えは読みこめません');
+    validateBackup(obj);
     return obj;
   }
-  let pendingBackup = null;
+  // 復元前の検査では本体にも写真にも書き込まない。
+  function validateBackup(obj) {
+    LeopaStorage.checkState(obj.save);
+    for (const a of Object.values(obj.save.albums || {})) for (const entry of a.entries) {
+      if (!entry || (typeof entry.text !== 'string' && !entry.img && !entry.pid)) throw Error('アルバムの記録を開けません');
+      if (!entry.pid && !entry.img) continue;
+      const photo = entry.img || obj.photos?.[entry.pid];
+      if (typeof photo !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/]+=*$/i.test(photo)) throw Error('控えに写真が足りないか、写真を読めません');
+    }
+  }
+  function removeOldPhotos(keep) {
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('leopa-photo-') && !keep.has(key)) localStorage.removeItem(key);
+    } catch (e) { /* 保存済みの本体と写真には触れない */ }
+  }
+  function restoreBackup(obj) {
+    // 本体を最後に1回だけ置き換える。同じIDで写真が異なる場合は別の場所に仮置きする。
+    validateBackup(obj);
+    const state = migrate(obj.save), staged = [], keep = new Set();
+    try {
+      for (const a of Object.values(state.albums || {})) for (const entry of a.entries) {
+        if (!entry.pid && !entry.img) continue;
+        const data = entry.img || obj.photos[entry.pid];
+        let id = entry.pid;
+        if (!id || localStorage.getItem(PHOTO_KEY(id)) !== data) {
+          id = putPhoto(data);
+          staged.push(PHOTO_KEY(id));
+        }
+        entry.pid = id; delete entry.img;
+        keep.add(PHOTO_KEY(id));
+      }
+      const snapshot = LeopaStorage.snapshot(state);
+      if (otherSavedNewer()) throw Error('別の画面で保存されました');
+      storeState(JSON.stringify(snapshot), null, snapshot !== state);
+    } catch (e) {
+      for (const key of staged) localStorage.removeItem(key);
+      throw e;
+    }
+    markSaved();
+    removeOldPhotos(keep);
+  }
+  function saveStatus() {
+    let size = 0, photos = 0;
+    const kb = n => (n / 1024).toFixed(0) + ' KB';
+    try {
+      size = new Blob([localStorage.getItem(SAVE_KEY) || '']).size;
+      // 写真はASCII文字だけのデータURL。
+      for (const key of Object.keys(localStorage)) if (key.startsWith('leopa-photo-')) photos += (localStorage.getItem(key) || '').length;
+    } catch (err) { return '<p class="notice">この画面では保存できません。控えをとってください。</p>'; }
+    return `<div class="bk-status"><b>${saveFailShown ? 'セーブできませんでした' : lastStamp ? `前回の保存　${fmtDate(lastStamp)}` : 'まだ保存されていません'}</b>
+      <p class="small">使用量の目安　データ ${kb(size)} ・ 写真 ${kb(photos)}</p>
+      ${saveFailShown ? '<p class="small">画面を閉じる前に控えをとり、空き容量を確認してください。</p><button class="act sm" data-action="bkRetry">もう一度保存</button>' : ''}</div>`;
+  }
+  let pendingBackup = null, previewId = 0;
   function backupSheet(msg) {
+    pendingBackup = null; previewId++;
+    const intro = recoveryMode
+      ? '<p class="notice" role="alert">セーブを読みこめません。上書きせずに保存を止めました。自動の控えか、手元の控えを確認してください。</p>'
+      : !S.welcomed && !S.geckos.length && !saveFailShown ? ''
+      : `${saveStatus()}<p class="muted small">機種変更やアプリの入れ直しの前に、写真も入った控えをファイルやメモに残してね。</p>
+        <button class="act primary" data-action="bkExport">控えをつくる</button>
+        <div id="bkOut"></div>`;
     openSheet(`<p class="eyebrow">セーブデータ</p>
-      <h3 class="sheet-title">控えをとる・もどす</h3>
-      <p class="muted small">レオパ・卵・図鑑・家具・アルバムの写真まで、ぜんぶ1つの文字にして控えをとれます。アイコンを入れ直すときや、機種変更のときに、そのまま復元できます。</p>
+      <h3 class="sheet-title">${recoveryMode ? '記録をもどす' : '控えをとる・もどす'}</h3>
       ${msg ? `<p class="notice">${esc(msg)}</p>` : ''}
-      <button class="act primary" data-action="bkExport">控えをつくる</button>
-      <div id="bkOut"></div>
-      <div class="label" style="margin-top:6px">控えからもどす</div>
-      <textarea id="bkIn" class="bk-text" rows="3" placeholder="コピーした控えの文字をここに貼りつけ" spellcheck="false" autocomplete="off"></textarea>
+      ${intro}
+      <div class="label">控えからもどす</div>
+      <button class="act" data-action="bkAuto">この端末の自動の控えを確認</button>
+      <p class="small muted">このブラウザに写真を含めて1件だけ残します。端末によっては使えません。ブラウザのデータを消すと控えも消えます。</p>
+      <textarea id="bkIn" class="bk-text" rows="3" placeholder="手元の控えの文字をここに貼りつけ" aria-label="控えの文字" spellcheck="false" autocomplete="off"></textarea>
       <div class="actions"><button class="act" data-action="bkCheck">この文字を確かめる</button><button class="act" data-action="bkFile">ファイルをえらぶ</button></div>
       <input type="file" id="bkFile" accept=".txt,.leopa,text/plain" hidden>
-      <div id="bkPreview"></div>
-      <button class="act ghost" data-action="closeSheet">とじる</button>`);
-    const f = $('#bkFile');
-    if (f) f.addEventListener('change', async () => { const file = f.files[0]; if (file) { $('#bkIn').value = (await file.text()).trim(); ACTIONS.bkCheck(); } });
+      <div id="bkPreview" aria-live="polite"></div>
+      ${recoveryMode ? '<button class="act ghost" data-action="bkReload">もう一度読みこむ</button>' : '<button class="act ghost" data-action="closeSheet">とじる</button>'}`, { focus: false });
+    const box = $('#bkPreview'), input = $('#bkIn'), file = $('#bkFile');
+    input.oninput = () => { pendingBackup = null; previewId++; box.textContent = ''; };
+    file.onchange = async () => {
+      const f = file.files[0];
+      if (!f) return;
+      input.oninput();
+      const id = previewId;
+      try {
+        const text = await f.text();
+        if (id !== previewId || !box.isConnected) return;
+        input.value = text.trim(); ACTIONS.bkCheck();
+      } catch (e) { box.textContent = 'ファイルを開けませんでした'; }
+    };
+  }
+  async function checkPreview(auto) {
+    const box = $('#bkPreview'), id = ++previewId;
+    pendingBackup = null;
+    box.textContent = '確認しています…';
+    try {
+      let obj;
+      if (auto) {
+        const point = await LeopaStorage.recovery('get');
+        if (!point) throw Error('このブラウザにはまだ自動の控えがありません');
+        if (checksum(point.raw) !== point.check) throw Error('自動の控えを読めません');
+        obj = { at: point.at, photos: point.photos, save: readState(point.raw) };
+        validateBackup(obj);
+      } else obj = await parseBackup($('#bkIn').value);
+      if (id !== previewId || !box.isConnected) return;
+      box.innerHTML = bkPreview(obj);
+      pendingBackup = obj;
+    } catch (e) {
+      if (id !== previewId || !box.isConnected) return;
+      box.innerHTML = `<p class="notice">${esc(auto && e.name !== 'Error' ? 'この画面では自動の控えを使えません' : e.message)}</p>`;
+    }
+    box.scrollIntoView({ block: 'nearest' });
   }
   function bkPreview(obj) {
-    const sv = obj.save, n = Object.keys(obj.photos || {}).length;
-    const at = obj.at ? new Date(obj.at) : null;
+    const sv = obj.save;
+    const n = Object.values(sv.albums || {}).reduce((sum, a) => sum + a.entries.filter(e => e.pid || e.img).length, 0);
+    const at = Number.isFinite(obj.at) ? new Date(obj.at) : null;
     return `<div class="card bk-card"><b>この控えの中身</b>
       <div class="bk-rows"><span>レオパ</span><b>${sv.geckos.length}匹</b><span>コイン</span><b>${sv.coins || 0}</b><span>図鑑</span><b>${G.DEX.filter(d => (sv.dex || {})[d.id]).length} / ${G.DEX.length}</b><span>アルバムの写真</span><b>${n}枚</b>${at ? `<span>控えをとった日</span><b>${at.getMonth() + 1}月${at.getDate()}日 ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}</b>` : ''}</div>
       <p class="notice">もどすと、<b>いまのデータはこの控えで置きかわります</b>。いまのデータを残したいときは、先に「控えをつくる」でとっておいてください。</p>
@@ -4169,7 +4443,8 @@
       const out = $('#bkOut');
       out.innerHTML = '<p class="muted small">作っています…</p>';
       let text;
-      try { text = await exportSave(); } catch (e) { out.innerHTML = '<p class="notice">控えをつくれませんでした</p>'; return; }
+      try { text = await exportSave(); } catch (e) { out.innerHTML = '<p class="notice">控えをつくれませんでした。写真と保存容量を確認してください。</p>'; return; }
+      if (!out.isConnected) return;
       const kb = Math.round(text.length / 1024);
       out.innerHTML = `<textarea id="bkOutText" class="bk-text" rows="3" readonly spellcheck="false">${text}</textarea>
         <p class="muted small">${kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB'}・レオパ ${S.geckos.length}匹ぶん。長い文字なので、メモ帳やメッセージアプリに貼って、とっておいてね。iPhone は「ファイルに保存」→ 共有メニューの「"ファイル"に保存」で、保存する場所を選べます。</p>
@@ -4207,38 +4482,25 @@
       } catch (e) { toast('ファイルにできませんでした。コピーを使ってください'); }
     },
     bkFile() { const f = $('#bkFile'); if (f) f.click(); },
-    async bkCheck() {
-      const box = $('#bkPreview');
-      try { pendingBackup = await parseBackup($('#bkIn').value); box.innerHTML = bkPreview(pendingBackup); }
-      catch (e) { pendingBackup = null; box.innerHTML = `<p class="notice">${esc(e.message)}</p>`; }
-    },
-    async bkRestore() {
+    bkAuto() { return checkPreview(true); },
+    bkCheck() { return checkPreview(false); },
+    bkReload() { location.reload(); },
+    bkRetry() { saveNow(); backupSheet(saveFailShown ? '' : '保存しました'); },
+    bkRestore() {
       const obj = pendingBackup;
-      if (!obj) return;
+      if (!obj || otherSavedNewer()) return;
+      pendingBackup = null;
+      saveLocked = true; saveRevision++;
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       try {
-        // この画面の保存を止めてから置きかえる（閉じるときの自動保存で、戻したデータが上書きされないように）
-        saveLocked = true; saveRevision++;
-        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-        // 写真を先に戻してから、本体を置きかえる（途中で失敗したら、いまのデータは変えない）
-        const old = Object.keys(localStorage).filter(k => k.startsWith('leopa-photo-'));
-        const keep = {};
-        for (const k of old) keep[k] = localStorage.getItem(k);
-        try {
-          old.forEach(k => localStorage.removeItem(k));
-          for (const [pid, data] of Object.entries(obj.photos || {})) localStorage.setItem(PHOTO_KEY(pid), data);
-          storeState(JSON.stringify(obj.save));
-        } catch (e) {
-          Object.keys(localStorage).filter(k => k.startsWith('leopa-photo-')).forEach(k => localStorage.removeItem(k));
-          for (const [k, v] of Object.entries(keep)) { try { localStorage.setItem(k, v); } catch (err) { /* noop */ } }
-          throw e;
-        }
-        lastStamp = Date.now();
-        localStorage.setItem(STAMP_KEY, JSON.stringify({ id: INSTANCE, at: lastStamp }));
-        location.reload();
+        restoreBackup(obj);
       } catch (e) {
-        saveLocked = false;
-        toast('もどせませんでした（保存できる量をこえたかもしれません）。いまのデータはそのままです');
+        saveLocked = recoveryMode;
+        if (!saveLocked) save();
+        $('#bkPreview').innerHTML = '<p class="notice">もどせませんでした。いまの記録は残っています。控えの内容と空き容量を確認してください。</p>';
+        return;
       }
+      location.reload();
     },
   });
 
@@ -4268,8 +4530,11 @@
     return log;
   }
   // 1日1回、その日の体重を記録する（同じ日は上書き）
-  function recordWeight(g, now) {
-    const day = new Date(now); const key = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
+  function weightDay(now) {
+    const day = new Date(now);
+    return `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
+  }
+  function recordWeight(g, now, key = weightDay(now)) {
     const log = weightLog(g), w = weightOf(g);
     if (log.length && log[log.length - 1].d === key) log[log.length - 1].w = w;
     else { log.push({ d: key, t: now, w }); if (log.length > 90) log.shift(); }
@@ -4469,7 +4734,10 @@
       [S.geckos[i], S.geckos[j]] = [S.geckos[j], S.geckos[i]];
       geckoSortNotice = ''; saveNow(true); renderView(); renderGeckoSort(Math.floor(i / 100) === Math.floor(j / 100) ? top : 0, Math.floor(j / 100));
     },
-    camera() { const g = selected(); if (!g || !tank) return; cameraSheet(g); },
+    camera() {
+      if (!tank) { toast('写真は3D表示に対応した端末で撮れます。「カード」も試してね'); return; }
+      const g = selected(); if (g) cameraSheet(g);
+    },
     camCancel() { camClose(); if (tank) tank.setClose(!!window._camWasClose); },
     async camShoot(keep) {
       const g = S.geckos.find(x => x.id === window._camGecko);
@@ -4494,7 +4762,9 @@
       let pid;
       try { pid = putPhoto(shot.img); } catch (err) { toast('保存できる写真がいっぱいです'); return; }
       a.entries.push({ t: Date.now(), text: `${weightOf(g)}g のころの一枚`, pid });
-      save(); toast('アルバムに残しました'); sfx('coin'); closeSheet();
+      saveNow();
+      if (saveFailShown || saveLocked) { dropPhoto(a.entries.pop()); return; }
+      toast('アルバムに残しました'); sfx('coin'); closeSheet();
     },
     async shotSave() {
       const photo = shot;
@@ -4644,16 +4914,19 @@
     if (g.mile[id]) return false;
     g.mile[id] = Date.now();
     memo(g, text, withLook);
-    if (toastText) toast(toastText);
+    if (toastText) {
+      if (milestones) milestones.push(toastText);
+      else toast(toastText);
+    }
     return true;
   }
   function checkMilestones(g) {
     ensureDates(g);
     checkYokozuna(g);
     const w = weightOf(g);
-    for (const m of WEIGHT_MILES) if (w >= m) mile(g, 'w' + m, `体重が ${m}g をこえた！`, true, `${g.name}の体重が ${m}g をこえました`);
+    for (const m of WEIGHT_MILES) if (w >= m && !g.mile?.['w' + m]) mile(g, 'w' + m, `体重が ${m}g をこえた！`, true, `${g.name}の体重が ${m}g をこえました`);
     const d = livedDays(g);
-    for (const m of DAY_MILES) if (d >= m) mile(g, 'd' + m, `いっしょに暮らして ${m} 日になった`, true, `${g.name}と暮らして ${m} 日！`);
+    for (const m of DAY_MILES) if (d >= m && !g.mile?.['d' + m]) mile(g, 'd' + m, `いっしょに暮らして ${m} 日になった`, true, `${g.name}と暮らして ${m} 日！`);
   }
   function checkYokozuna(g) {
     if (g.secretMorph || giantLineOf(g) < YOKOZUNA.lineSteps || stageOf(g) !== 'adult' || !G.dexComplete(S.dex)) return;
@@ -4803,6 +5076,8 @@
         <p class="small">${S.license ? '取得ずみ。里親・ブリーダー依頼・ショーのブースが使えます。' : 'まだ持っていません。里親・ブリーダー依頼・ショーのブースに必要です。'}飼い方クイズ ${LQ_N}問中${LQ_PASS}問以上で合格。何度でも挑戦できます。</p>
         ${S.license ? '<button class="act" data-action="licenseView">ライセンス証を見る</button>' : ''}<button class="act" data-action="licenseStart">${S.license ? 'クイズで腕だめし' : 'ライセンスのクイズに挑戦'}</button>
         <p class="set-label">留守中のお世話</p><button class="act wide" data-action="sitterMenu">ペットシッター</button>
+        <p class="set-label">保存と引き継ぎ</p>
+        <button class="act" data-action="backup">セーブデータの控え</button>
         <p class="set-label">ゲームの更新</p>
         <p class="small">ネットにつないで、最新版を読み込みます。育てた子・コイン・アルバムなどのセーブデータは残ります。</p>
         <button class="act" data-action="updateGame" ${updatingGame ? 'disabled' : ''}>${updatingGame ? '更新を確認しています…' : 'ゲームを更新する'}</button>
@@ -4840,7 +5115,7 @@
   const songKey = () => { const h = clockNow(); return h >= 5 && h < 8 ? 'morning' : h >= 8 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'evening' : 'night'; };
   function musicOn() { if (window.LeopaMusic && S && !S.musicOff && !document.hidden) LeopaMusic.start(MUSIC_VOL, songKey()); }
   // 画面が落ちついたころに、今の時間帯の曲をあらかじめ作っておく（最初のタップで待たないように）
-  setTimeout(() => { if (window.LeopaMusic && !S.musicOff) LeopaMusic.preload(songKey()); }, 4000);
+  setTimeout(() => { if (window.LeopaMusic && S && !S.musicOff) LeopaMusic.preload(songKey()); }, 4000);
   document.addEventListener('pointerdown', musicOn, { passive: true });
   document.addEventListener('visibilitychange', () => { if (!window.LeopaMusic) return; if (document.hidden) LeopaMusic.stop(); else if (LeopaMusic.ctxUsed) musicOn(); });
 
@@ -4882,12 +5157,12 @@
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (S) renderView(); });
   window.addEventListener('appinstalled', () => { installEvt = null; toast('ホーム画面に追加しました！'); if (S) { S.installHide = Infinity; save(); renderView(); } });
-  const inFrame = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
+  const hideInstallHelp = !!window.LEOPA_MODEL_B64 || (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
   const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   const UA = navigator.userAgent;
   const isIOS = /iP(hone|ad|od)/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
   function installCard() {
-    if (inFrame || isStandalone() || !S.welcomed || tutStep() >= 0 || (S.installHide || 0) > Date.now()) return '';
+    if (hideInstallHelp || isStandalone() || !S.welcomed || tutStep() >= 0 || (S.installHide || 0) > Date.now()) return '';
     return `<div class="card install">
       <img src="icons/icon-192.png" alt="" width="48" height="48">
       <div><b>ホーム画面に追加しよう</b><small>アプリのように全画面で遊べて、通知も使えるようになります</small></div>
@@ -4935,33 +5210,30 @@
     else try { new Notification(title, opt); } catch (e) { /* noop */ }
   }
   function checkNotify(now) {
+    if (!S.notify) return;
     S.nsent = S.nsent || {};
+    const hungry = [];
     for (const e of S.eggs) if (now >= e.hatchAt && !S.nsent[e.id]) { S.nsent[e.id] = 1; notify('egg', '卵がふ化しそう！', `${e.mom} × ${e.dad} の卵が、ふ化を待っています`); }
     for (const g of S.geckos) {
       const k = 'h' + g.id;
-      if (g.hunger < 25) { if (!S.nsent[k]) { S.nsent[k] = 1; notify(k, `${g.name}がおなかぺこぺこ`, 'ごはんをあげに来てね'); } }
+      if (g.hunger < 25) { if (!S.nsent[k]) { S.nsent[k] = 1; hungry.push(g); } }
       else delete S.nsent[k];
     }
+    if (hungry.length === 1) notify('h' + hungry[0].id, `${hungry[0].name}がおなかぺこぺこ`, 'ごはんをあげに来てね');
+    else if (hungry.length) notify('hungry', `${hungry.length}匹がおなかぺこぺこ`, 'きょうの飼育ノートを見てね');
     for (const k of Object.keys(S.nsent)) if (k[0] === 'e' && !S.eggs.some(e => e.id === k)) delete S.nsent[k];
   }
   function awaySummary(since, now) {
     if (now - since < 20 * MIN || !S.welcomed) return;
-    const out = [];
-    const laid = S.eggs.filter(e => e.laidAt > since).length;
-    if (laid) out.push(`卵が${laid}個産まれた`);
-    const ready = S.eggs.filter(e => now >= e.hatchAt).length;
-    if (ready) out.push(`${ready}個の卵がふ化を待っている`);
-    const hungry = S.geckos.filter(g => g.hunger < 25).map(g => g.name);
-    if (hungry.length) out.push(`${hungry.slice(0, 2).join('・')}${hungry.length > 2 ? 'たち' : ''}がおなかぺこぺこ`);
-    const shed = S.geckos.filter(g => g.shedUntil).map(g => g.name);
-    if (shed.length) out.push(`${shed[0]}${shed.length > 1 ? 'たち' : ''}が脱皮中`);
-    if (out.length) setTimeout(() => toast('おかえりなさい！ ' + out.join('、')), 900);
+    const counts = careCounts(now);
+    noteOpen = welcomeBack = !!(counts.need || counts.ready || counts.laid);
+    if (view === 'case') renderCase();
   }
   function notifySheet() {
     const ok = canNotify(), perm = ok ? Notification.permission : 'unsupported';
     openSheet(`<h3 class="sheet-title">おしらせ通知</h3>
       <p class="small">卵がふ化しそうなときや、レオパのおなかが空いたときにお知らせします。</p>
-      <p class="muted small">ブラウザのしくみ上、アプリを閉じてしばらくたつと通知が届かないことがあります（特に iPhone は、ホーム画面に追加したアプリでのみ使えます）。届かなかったぶんは、次に開いたときに「おかえりなさい」でまとめてお知らせします。</p>
+      <p class="muted small">ブラウザのしくみ上、アプリを閉じてしばらくたつと通知が届かないことがあります（特に iPhone は、ホーム画面に追加したアプリでのみ使えます）。届かなかったぶんは、ケースの「きょうの飼育ノート」で確認できます。</p>
       ${!ok ? '<p class="notice">この端末・ブラウザでは通知が使えません</p>'
         : perm === 'denied' ? '<p class="notice">通知がブロックされています。端末の設定から許可してください</p>'
         : isIOS && !isStandalone() ? '<p class="notice">iPhone では、先にホーム画面に追加すると通知が使えるようになります</p><button class="act primary" data-action="installMenu">ホーム画面に追加する方法</button>'
@@ -5043,7 +5315,7 @@
   function expoTick(now) {
     const info = expoInfo(now), E = expoState(now);
     if (!info || !E) return;
-    if (!E.noticed && !info.over && S.welcomed) {
+    if (!E.noticed && !info.over && S.welcomed && tutStep() < 0) {
       E.noticed = true;
       setTimeout(() => toast(`今週の日曜日はレプタイルズショー！（${EXPO_OPEN}:00〜${EXPO_CLOSE}:00）自分のブースに出す子を決めよう`), 2500);
       notify('expo' + E.day, '今週の日曜日はレプタイルズショー', 'ブースに出すレオパを決めておこう');
@@ -5450,6 +5722,11 @@
   });
 
   S = load();
+  if (recoveryMode) {
+    // 破損時は新規ゲームを作らない。確認した控えの復元だけを受け付ける。
+    backupSheet();
+    return;
+  }
   window.__leopaState = () => S; // 動作確認用
   // なくなった家具（コルクバーク）は代金をお返しする。シェルターが岩からテラコッタに変わったので1つプレゼント
   if (S && !S.decorV3) {
@@ -5474,20 +5751,43 @@
   initTank();
   // 3D モデルが読みこめたら、レオパを差しかえる
   const hideLoading = () => { const el = $('#tankLoading'); if (el) el.classList.add('done'); };
-  if (L3.supported && L3.loadKit) L3.loadKit('assets/decor-kit.bin').then(ok => { if (!ok) return; if (tank && tank.refreshDecor) tank.refreshDecor(); dexHTML = ''; const v = $('#view-shop'); if (v) v._html = ''; renderView(); });
   if (L3.supported && L3.loadModel) L3.loadModel('assets/gecko.glb').then(ok => { hideLoading(); if (ok) { dexHTML = ''; renderView(); } });
   else hideLoading();
+  if (L3.supported && L3.loadKit) L3.loadKit('assets/decor-kit.bin').then(ok => { if (!ok) return; if (tank && tank.refreshDecor) tank.refreshDecor(); dexHTML = ''; const v = $('#view-shop'); if (v) v._html = ''; renderView(); });
   tick();
   awaySummary(awayFrom, Date.now());
   if (S._decorNote != null) { const b = S._decorNote; delete S._decorNote; if (S.geckos.length) setTimeout(() => toast(`家具が新しくなりました！ウェットシェルターを1つプレゼント${b ? `（コルクバークは${b}コインでお返ししました）` : ''}`), 1500); }
   setTimeout(() => { if (!S.welcomed || !S.geckos.length) return; const list = checkCelebrations(); if (list.length) celebrate(list); }, 2500);
   switchView('case');
-  setInterval(tick, 5000);
+  setInterval(() => {
+    if (saveLocked) return;
+    if (!document.hidden) tick();
+    else if (S.notify && canNotify() && Notification.permission === 'granted') {
+      // 裏にいる間は通知に必要な時間経過だけ進める。画面描画・音楽・通常保存は休止。
+      const now = Date.now();
+      simulate(now); expoTick(now); checkNotify(now);
+    }
+  }, 5000);
   let hiddenAt = 0;
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); if (sitterActive(hiddenAt)) { settleSitter(); if (tank && tank.pendingFoods && tank.pendingFoods().length) flushFoods(); } saveNow(); } else { tick(); if (hiddenAt) awaySummary(hiddenAt, Date.now()); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      if (sitterActive(hiddenAt)) {
+        settleSitter();
+        if (tank?.pendingFoods?.().length) flushFoods();
+      }
+      saveNow();
+      savedOnHide = !saveFailShown;
+    } else if (!saveLocked) {
+      savedOnHide = false;
+      tick();
+      if (hiddenAt) awaySummary(hiddenAt, Date.now());
+      hiddenAt = 0;
+    }
+  });
   if (!S.welcomed) { if (!S.geckos.length && !(S.starters && S.starters.length)) S.starters = makeStarters(); if (S.geckos.length && S.starters && S.starters.length) starterList(); else firstRun(); }
 
-  if ('serviceWorker' in navigator && /^(https:|http:\/\/localhost)/.test(location.href)) {
+  if (!window.LEOPA_MODEL_B64 && 'serviceWorker' in navigator && /^(https:|http:\/\/localhost)/.test(location.href)) {
     navigator.serviceWorker.register('sw.js').catch(() => { /* プレビュー環境などでは使えない */ });
   }
 })();
