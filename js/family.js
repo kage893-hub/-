@@ -21,6 +21,8 @@
           genes: g.genes ? Object.assign({}, g.genes) : previous.genes || null, tang: g.tang, poly: g.poly ? Object.assign({}, g.poly) : previous.poly || null,
           growth: g.growth == null ? previous.growth : g.growth, hatched: g.hatched == null ? previous.hatched : g.hatched, parents: previous.parents || {} };
       }
+      // ふ化した子は必ずベビー。お迎え時の成長度は、旅立ったあとも比較できるように残す。
+      if (!r.hatched && Number.isFinite(g.growth0)) r.growth0 = g.growth0;
       if (g.secretMorph) r.secretMorph = g.secretMorph;
       if (blood) r.phoenixLine = blood;
       if (g.parents) {

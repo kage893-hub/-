@@ -6330,7 +6330,7 @@
   function photo(look, opts) {
     if (!supported) return null;
     const face = !!(opts && (opts.face || opts.front)), side = !!(opts && opts.side), front = !!(opts && opts.front);
-    const key = lookKey(look) + (face ? '|face' : '') + (side ? '|side' : '') + (front ? '|front' : '');
+    const key = photoKey(look, opts);
     if (photoCache.has(key)) return photoCache.get(key);
     if (!pr) {
       const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -6368,6 +6368,11 @@
     P.tilt = 0.12;
     P.drop = 0.05;
     if (!side) gk.root.rotation.y = gk.glb ? -1.05 : 0.45;
+    if (opts?.compare) {
+      // 比較用は全員を同じ姿勢に。足と尾まで見えるように上から撮る。
+      gk.root.rotation.y = 0;
+      P.curl = 0.78; P.look = 0; P.tilt = 0;
+    }
     pr.scene.add(gk.root);
     pose(gk, P);
     gk.root.updateMatrixWorld(true);
@@ -6388,7 +6393,32 @@
     box.expandByScalar(0.45);
     const c = box.getCenter(new T.Vector3());
     const size = box.getSize(new T.Vector3());
-    if (side) {
+    let camera = pr.camera;
+    if (opts?.compare) {
+      const head = gk.bones.head.getWorldPosition(new T.Vector3());
+      const nose = gk.mouth.getWorldPosition(new T.Vector3());
+      const along = nose.clone().sub(head).setY(0).normalize();
+      const across = new T.Vector3(along.z, 0, -along.x);
+      if (face) {
+        const aim = head.lerp(nose, 0.35);
+        camera.position.copy(aim).addScaledVector(along, 2.5).addScaledVector(across, 1.36);
+        camera.position.y += 1.16;
+        camera.lookAt(aim);
+      } else {
+        // 平行投影で手前の頭と奥のしっぽの縮尺をそろえる。
+        camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 60);
+        camera.position.copy(c).addScaledVector(along, 6).addScaledVector(across, 6);
+        camera.position.y += 18;
+        camera.lookAt(c);
+        camera.updateMatrixWorld(true);
+        const projected = box.clone().applyMatrix4(camera.matrixWorldInverse);
+        const span = projected.getSize(q);
+        const half = Math.max(span.x, span.y) * (gk.glb ? 0.44 : 0.5);
+        camera.left = camera.bottom = -half;
+        camera.right = camera.top = half;
+        camera.updateProjectionMatrix();
+      }
+    } else if (side) {
       // 参考写真と同じ、ななめ前の低い位置から全身
       const dist = Math.max(size.x, size.z) / (2 * Math.tan(T.MathUtils.degToRad(pr.camera.fov / 2))) * 1.1;
       pr.camera.position.set(c.x + dist * 0.25, c.y + dist * 0.45, c.z + dist);
@@ -6408,7 +6438,7 @@
       pr.camera.position.set(c.x + dist * (gk.glb ? -0.05 : 0.05), dist * (gk.glb ? 0.38 : 0.5), c.z + dist * 0.85);
       pr.camera.lookAt(c.x + (special ? 0 : 0.15), 0.3, c.z);
     }
-    pr.renderer.render(pr.scene, pr.camera);
+    pr.renderer.render(pr.scene, camera);
     const url = pr.renderer.domElement.toDataURL('image/png');
     pr.scene.remove(gk.root);
     disposeGecko(gk);
@@ -6419,7 +6449,8 @@
   }
 
   function photoKey(look, opts) {
-    return lookKey(look) + (opts && opts.face ? '|face' : '') + (opts && opts.side ? '|side' : '');
+    return lookKey(look) + (opts?.face || opts?.front ? '|face' : '') + (opts?.side ? '|side' : '') +
+      (opts?.front ? '|front' : '') + (opts?.compare ? '|compare' : '');
   }
   function photoReady(look, opts) { return photoCache.get(photoKey(look, opts)) || null; }
 

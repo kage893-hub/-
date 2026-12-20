@@ -993,27 +993,35 @@
   // 写真は重いので、まだ撮っていないものは1枚ずつ順番に撮って差しこむ
   const photoQueue = new Map();
   let photoBusy = false;
-  function portrait(g, stage, label) {
+  function portrait(g, stage, label, opts) {
     const look = { genes: G.normGenes(g.genes), tang: g.tang, poly: g.poly, seed: g.seed || 1, stage: stage || 'adult', secretMorph: g.secretMorph, sumoWear: sumoWearOf(g), dohyoForm: dohyoFormOf(g) };
-    if (!L3.supported) return A.gecko(look, { stage: look.stage, label });
-    const url = L3.photoReady(look);
+    // 3Dの準備中も記録と同じ模様を表示。比較用の顔のアップは2Dでも頭を切り出す。
+    function illustration() {
+      let svg = A.gecko(look, { stage: look.stage, label: label && esc(label) });
+      if (opts?.face) svg = svg.replace('0 0 100 200', '17 2 66 66');
+      return svg;
+    }
+    if (!L3.supported) return illustration();
+    const url = L3.photoReady(look, opts);
     if (url) return `<img src="${url}" alt="${esc(label || '')}">`;
-    const key = L3.photoKey(look).replace(/[^\w|.-]/g, '');
-    photoQueue.set(key, look);
+    const key = L3.photoKey(look, opts).replace(/[^\w|.-]/g, '');
+    photoQueue.set(key, { look, opts });
     if (!photoBusy) { photoBusy = true; setTimeout(pumpPhotos, 30); }
-    const fallback = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(A.gecko(look, { stage: look.stage }));
+    const fallback = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(illustration());
     return `<img class="photo-wait" data-photo="${key}" src="${fallback}" alt="${esc(label || '')}">`;
   }
   function pumpPhotos() {
     const next = photoQueue.entries().next();
     if (next.done) { photoBusy = false; return; }
-    const [key, look] = next.value;
+    const [key, { look, opts }] = next.value;
     photoQueue.delete(key);
     const targets = document.querySelectorAll(`img[data-photo="${key}"]`);
     // 撮影を待っている間に閉じたシートの分は描画しない。
     if (targets.length) {
-      const url = L3.photo(look);
-      targets.forEach(img => { img.src = url; img.classList.remove('photo-wait'); });
+      try {
+        const url = L3.photo(look, opts);
+        if (url) targets.forEach(img => { img.src = url; img.classList.remove('photo-wait'); });
+      } catch (e) { /* 3Dを描けないときもイラストで続ける */ }
     }
     setTimeout(pumpPhotos, 30);
   }
@@ -1631,6 +1639,19 @@
   }
   function needsCare(g) { const now = Date.now(); return g.hunger < 25 || g.poop > 0 || g.clean < 35 || !!g.shedUntil || !!g.stuckShed || !!g.sick || (g.left && g.left.length > 0) || waterDirty(g, now); }
 
+  function nextReadyEgg() {
+    const now = Date.now();
+    return S.eggs.reduce((first, e) => e.hatchAt <= now && (!first || e.hatchAt < first.hatchAt) ? e : first, null);
+  }
+  function nextHatchButton(naming) {
+    if (S.geckos.length >= S.cases || !nextReadyEgg()) return '';
+    return `<button type="button" class="act" data-action="${naming ? 'hatchChoice' : 'hatchNext'}" data-choice="next">次の卵へ</button>`;
+  }
+  function hatchNext() {
+    const egg = nextReadyEgg();
+    if (!egg || S.geckos.length >= S.cases) { closeSheet(); switchView('eggs'); return; }
+    closeSheet(); switchView('eggs'); hatch(egg.id);
+  }
   function hatch(id) {
     settleSitter();
     const e = S.eggs.find(x => x.id === id);
@@ -1652,7 +1673,8 @@
       secret = chance && G.phoenixEggRoll(e) < chance ? PHOENIX : G.secretBirth(g, e.pmom, e.pdad);
     }
     if (secret) g.secretMorph = secret.id;
-    g.parents = e.pmom ? { mom: e.pmom, dad: e.pdad } : { mom: { name: e.mom, sex: 'F' }, dad: { name: e.dad, sex: 'M' } };
+    // 片親だけの写しも残す。名前しかない親は同名の個体と結び付けない。
+    g.parents = { mom: e.pmom || (e.mom ? { name: e.mom, sex: 'F' } : null), dad: e.pdad || (e.dad ? { name: e.dad, sex: 'M' } : null) };
     S.geckos.push(g);
     S.stats.hatched++;
     const reachedSecretGoal = recordGoalBirth(g);
@@ -1674,10 +1696,14 @@
         <h3 class="morph big">${esc(morph)}</h3>
         <p class="muted">${g.sex === 'M' ? '♂ オス' : '♀ メス'} ・ ${esc(e.mom)} × ${esc(e.dad)} の子${!secret && hets.length ? ' ・ ' + hets.map(h => 'het ' + h).join(' / ') : ''}</p>
         ${secret ? `<p class="secret-hint">${esc(secret.hint)}</p>` : traitTable(g, true)}
-        <form id="renameForm" data-id="${g.id}" data-goto="1" class="rename">
+        <form id="renameForm" data-id="${g.id}" data-goto="1" data-hatched="1" class="rename">
           <label for="renameInput">なまえ</label>
           <input id="renameInput" value="${esc(g.name)}" data-auto-name="${esc(g.name)}" maxlength="10" autocomplete="off">
           <div class="rename-actions"><button class="act primary" type="submit">おむかえする</button><button class="act" type="button" data-action="suggestName" data-id="${g.id}">おまかせ</button></div>
+          <div class="actions hatch-choices">
+            <button type="button" class="act" data-action="hatchChoice" data-choice="compare">${compareLabel(g)}</button>
+            ${nextHatchButton(true)}
+          </div>
         </form></div>`);
     };
     // 3D で、卵がカタカタ → ひび → 殻が割れて、ベビーが顔を出す
@@ -2139,6 +2165,11 @@
     },
     temp(t) { S.incTemp = Number(t.dataset.t); renderView(); save(); },
     hatch(t) { hatch(t.dataset.id); },
+    hatchNext,
+    hatchChoice(t) {
+      const form = t.closest('#renameForm[data-hatched]');
+      if (form?.isConnected) finishName(form, t.dataset.choice);
+    },
     eggMark() {
       for (const e of S.layBox || []) e.marked = true;
       sfx('tap');
@@ -2479,6 +2510,7 @@
       LeopaStorage.recovery('clear').catch(() => {});
       removeOldPhotos(new Set());
       careReturn = null; careFilter = 'all'; careQuery = ''; noteOpen = welcomeBack = false;
+      recentHatch = null;
       closeSheet();
       switchView('case');
       firstRun();
@@ -2543,26 +2575,35 @@
     if (ev.target.id !== 'renameForm') return;
     ev.preventDefault();
     if (saveLocked || otherSavedNewer()) { reloadForNewer(); return; }
-    const g = S.geckos.find(x => x.id === ev.target.dataset.id);
+    finishName(ev.target);
+  });
+  function finishName(form, after) {
+    const g = S.geckos.find(x => x.id === form.dataset.id);
     const input = $('#renameInput');
     let v = input.value.trim().slice(0, 10);
     if (g && v && input.dataset.autoName === v && S.geckos.some(x => x.id !== g.id && nameIdentity(x.name) === nameIdentity(v))) v = unusedName(g);
     if (g && v) { g.name = v; for (const goal of S.breedingGoals) if (goal.childId === g.id) goal.child = v; }
-    if (g && ev.target.dataset.goto) { S.selected = g.id; switchView('case'); }
+    if (g && form.dataset.goto) {
+      S.selected = g.id;
+      if (form.dataset.hatched) recentHatch = g.id;
+      if (after !== 'next') switchView('case');
+    }
     closeSheet();
     renderView();
     save();
-    if (ev.target.dataset.next === 'starter') {
+    if (form.dataset.next === 'starter') {
       if (S.geckos.length < 2) starterList();
       else ACTIONS.starterDone();
-    }
-  });
+    } else if (g && after === 'compare') openComparison(g.id);
+    else if (g && after === 'next') hatchNext();
+  }
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !recoveryMode && !$('#sheet').hidden) closeSheet(); });
 
   // ======================================================
   // 画面
   // ======================================================
   function switchView(v) {
+    if (v !== 'case' || recentHatch !== S.selected) recentHatch = null;
     view = v;
     for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'view-' + v;
     if (tank) tank.setActive(v === 'case');
@@ -2710,6 +2751,7 @@
         <button class="act care${tutGlow('handle')}" data-action="handle">${ic('hand')}ふれあう</button>
       </div>
       ${tutCoach(g)}
+      ${recentHatch === g.id ? `<div class="actions hatch-choices">${compareButton(g)}${nextHatchButton(false)}</div>` : ''}
       ${careNote(now)}
       <div class="case-quick-actions">
         <button class="act" data-action="camera">写真を撮る</button>
@@ -3418,8 +3460,15 @@
     if (!breedingTarget(target)) return;
     const existing = S.breedingGoals.find(g => g.target === target);
     if (!existing && S.breedingGoals.length >= 5) { toast('目標は5つまで。達成した目標を整理しよう'); return; }
-    if (existing) { existing.mom = mom || existing.mom; existing.dad = dad || existing.dad; }
-    else S.breedingGoals.push({ target, mom, dad, createdAt: Date.now(), achievedAt: 0, child: '', childId: '' });
+    const goal = existing || { target, mom, dad, createdAt: Date.now(), achievedAt: 0, child: '', childId: '' };
+    goal.mom = mom || goal.mom; goal.dad = dad || goal.dad;
+    if (!goal.achievedAt && mom && dad) {
+      // 達成後に新しい親を選び直しても、当時の予想は変えない。
+      delete goal.prediction;
+      const m = S.geckos.find(g => g.id === mom), d = S.geckos.find(g => g.id === dad);
+      if (m && d && target !== YOKOZUNA.id) goal.prediction = { mom, dad, ...G.targetChance(m, d, target, S.secretDex) };
+    }
+    if (!existing) S.breedingGoals.push(goal);
     saveNow(); renderView(); toast('繁殖の目標を保存しました');
   }
   function recordGoalBirth(g) {
@@ -3450,6 +3499,7 @@
         const advice = adultTarget || goal.target === SHTCTB || (chance && !estimate) ? `<button class="act ${both ? 'ghost' : 'primary'}" data-action="goalOpen" data-mode="target" data-target="${esc(goal.target)}">${adultTarget || goal.target === SHTCTB ? 'おすすめを見る' : '候補を探す'}</button>` : '';
         return `<div class="card goal-card"><b>${esc(entry.name)}</b>${goal.achievedAt ? `<p class="good">✓ ${esc(byId.get(goal.childId)?.name || goal.child)}が${adultTarget ? 'ヨコヅナになって' : '生まれて'}達成</p>` : '<p class="muted small">目標に向けて育成中</p>'}${entry.slot ? `<div class="small">${secretConditions(entry)}</div>` : `<p class="small">${esc(entry.hint)}</p>`}
           ${both ? `<p class="small">${esc(mom.name)} × ${esc(dad.name)}<br>${estimate ? `${estimate}${problems.length ? '<br>' : ' ・ '}` : ''}${problems.length ? problems.join('<br>') : 'いま組めます'}</p>` : `<p class="small">${goal.mom || goal.dad ? '保存した親がそろっていません。' : '親はまだ決めていません。'}候補を探してみよう。</p>`}
+          ${goal.achievedAt && goal.childId ? compareButton(byId.get(goal.childId) || S.familyRecords?.[goal.childId], goal) : ''}
           <div class="actions">${both || !advice ? `<button class="act primary" data-action="goalOpen" data-target="${esc(goal.target)}">${both ? '親と予想を見る' : '候補を探す'}</button>` : ''}${advice}<button class="act ghost" data-action="goalRemove" data-target="${esc(goal.target)}">目標を外す</button></div></div>`;
       }).join('') || '<p class="notice">会いたいモルフを、最初の目標にしよう。</p>'}<button class="act wide" data-action="pairPlanner" data-mode="target">生まれる子から探す</button><button class="act wide" data-action="closeSheet">とじる</button>`);
   }
@@ -3975,9 +4025,83 @@
   }
   function famNode(x, role, cls) {
     if (!x) return `<div class="fam-node unknown ${cls}"><small>${role}</small><b>？</b><small>わからない</small></div>`;
-    const known = x.genes;
+    const known = x.genes && visibleRecord(x);
     return `<div class="fam-node ${cls}"><small>${role}</small><b>${known ? A.swatch(x) : ''}${esc(x.name)}</b><small>${known ? esc(nameOf(x)) : ''}</small></div>`;
   }
+  // くらべる画面は家系のIDから開く。直前の一覧やアルバムはそのまま戻せるようにする。
+  let recentHatch = null;
+  const visibleRecord = g => !g?.secretMorph || (G.dexComplete(S.dex) && S.secretDex[g.secretMorph]);
+  const canShow = g => window.LeopaCompare.known(g) && visibleRecord(g);
+  function compareLabel(g) {
+    const parents = g.parents || {};
+    return [parents.mom, parents.dad].some(p => canShow(typeof p === 'string' ? S.familyRecords?.[p] : p))
+      ? '親子でくらべる' : '成長をくらべる';
+  }
+  function compareButton(g, goal) {
+    if (!canShow(g)) return '';
+    const label = goal ? '予想とこの子を見る' : compareLabel(g);
+    return `<button type="button" class="act cmp-entry" data-action="compare" data-who="${esc(g.id)}"${goal ? ` data-goal="${esc(goal.target)}"` : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="8" height="14" rx="2"/><rect x="14" y="5" width="8" height="14" rx="2"/><path d="m2 15 4-4 4 4m4 0 4-4 4 4"/></svg>
+      ${label}</button>`;
+  }
+  function reviewGoal(goal, family, all) {
+    const entry = breedingTarget(goal.target);
+    if (!entry || (entry.slot && !S.secretDex[entry.id])) return '';
+    const { child, mom, dad } = family;
+    let forecast = goal.prediction;
+    // 旧版は予想の数値を持たない。記録のある親で計算し直した場合は明記する。
+    if (!forecast && !entry.slot) {
+      // 片親だけを保存した古い目標に、別のペアの親を補わない。
+      const planned = goal.mom || goal.dad;
+      const m = planned ? all[goal.mom] : mom, d = planned ? all[goal.dad] : dad;
+      if (canShow(m) && canShow(d)) forecast = { mom: m.id, dad: d.id, ...G.targetChance(m, d, goal.target) };
+    }
+    let forecastText = goal.target === YOKOZUNA.id ? '大人になってから達成する目標です。' : '予想の記録はありません。';
+    let note = '';
+    if (forecast) {
+      const m = all[forecast.mom], d = all[forecast.dad];
+      const pair = m && d ? `${esc(m.name)} × ${esc(d.name)}` : '';
+      const chance = forecast.p > 0 && forecast.p < 0.001 ? '0.1%未満' : pairPercent(forecast.p);
+      forecastText = `${goal.prediction ? '保存した予想' : '親の記録から再計算'}　${pair}<br>この目標の確率　卵1こごとに ${forecast.approximate ? '目安 ' : ''}${chance}`;
+      if (!mom?.genes || !dad?.genes) note = '生まれた子の両親の記録がそろっていません。';
+      else if (forecast.mom !== mom.id || forecast.dad !== dad.id) {
+        note = `別のペア（${esc(mom.name)} × ${esc(dad.name)}）から生まれました。`;
+      }
+    }
+    return `<div class="cmp-goal">
+      <b>✓ ${esc(entry.name)}の目標を達成</b>
+      <p>${forecastText}</p><p>${esc(child.name)}　${esc(nameOf(child))}</p>
+      ${note ? `<p>${note}</p>` : ''}</div>`;
+  }
+  function openComparison(id, from) {
+    const all = window.LeopaFamily.sync(S), child = all[id];
+    if (!canShow(child)) { toast('姿の記録がありません'); return; }
+    const parent = key => {
+      const p = all[child.parents?.[key]];
+      return p && p.id !== id && visibleRecord(p) ? p : null;
+    };
+    const family = { child, mom: parent('mom'), dad: parent('dad') };
+    const goal = from?.dataset.goal && S.breedingGoals.find(g => g.target === from.dataset.goal && g.childId === id && g.achievedAt);
+    const body = $('#sheetBody'), fromSheet = from && body.contains(from);
+    let back;
+    if (fromSheet) {
+      const top = body.scrollTop, source = document.createDocumentFragment();
+      source.append(...body.childNodes);
+      back = () => {
+        body.replaceChildren(source);
+        body.scrollTop = top;
+        from.focus({ preventScroll: true });
+      };
+    }
+    openSheet('<section id="comparison" aria-label="家族アルバム"></section>', { focus: false });
+    window.LeopaCompare.mount($('#comparison'), family, {
+      esc, portrait, nameOf, stageOf, labels: STAGE_LABEL, live: new Set(S.geckos.map(g => g.id)), back, close: closeSheet,
+      goal: goal ? reviewGoal(goal, family, all) : '', next: !fromSheet && recentHatch === id ? nextHatchButton(false) : '',
+    });
+    $('#comparison button').focus({ preventScroll: true });
+  }
+  ACTIONS.compare = t => openComparison(t.dataset.who, t);
+
   function familyTree(g) {
     const all = window.LeopaFamily.sync(S), f = window.LeopaFamily.relatives(S, g.id);
     if (!f || !f.mom && !f.dad) return `<p class="muted small">${g.hatched ? '親の記録がありません（記録を始める前に生まれた子です）' : 'ショップからおむかえした子なので、親はわかりません。この子から新しい家系が始まります'}</p>`;
@@ -3990,7 +4114,7 @@
   }
   function familyCard(g, role, focus) {
     if (!g) return `<div class="lineage-node unknown"><small>${role}</small><b>？</b><small>親の記録なし</small></div>`;
-    const live = S.geckos.some(x => x.id === g.id), known = !!g.genes;
+    const live = S.geckos.some(x => x.id === g.id), known = !!g.genes && visibleRecord(g);
     const inner = `<small>${role}</small><b>${known ? A.swatch(g) : ''}${esc(g.name)} ${g.sex ? sexMark(g) : ''}</b><span>${known ? esc(nameOf(g)) : 'モルフの記録なし'}</span><small>${g.gen ? `第${g.gen}世代 ・ ` : ''}${live ? 'いっしょに暮らしています' : '家系の記録'}</small>`;
     return focus ? `<div class="lineage-node focus">${inner}</div>` : `<button class="lineage-node" data-action="family" data-id="${esc(g.id)}">${inner}<small class="lineage-link">この子の家系を見る →</small></button>`;
   }
@@ -4000,6 +4124,7 @@
     const grandparents = [['父方の祖父', f.dad && all[f.dad.parents.dad]], ['父方の祖母', f.dad && all[f.dad.parents.mom]], ['母方の祖父', f.mom && all[f.mom.parents.dad]], ['母方の祖母', f.mom && all[f.mom.parents.mom]]];
     openSheet(`<div class="lineage"><p class="eyebrow">家系図</p><h3 class="sheet-title">${esc(f.g.name)}の家族</h3><p class="muted small">名前を押すと、その子の親・子・孫を見られます。</p>
       <div class="lineage-grid">${familyCard(f.dad, '父 ♂')}${familyCard(f.mom, '母 ♀')}</div><div class="lineage-join" aria-hidden="true">↓</div>${familyCard(f.g, 'いま見ている子', true)}
+      ${compareButton(f.g)}
       <h4 class="h4">子 ${f.children.length}匹</h4>${f.children.length ? '<div class="lineage-grid" id="familyChildren"></div>' : '<p class="muted small">子の記録はまだありません。</p>'}
       <h4 class="h4">孫 ${f.grandchildren.length}匹</h4>${f.grandchildren.length ? '<div class="lineage-grid" id="familyGrandchildren"></div>' : '<p class="muted small">孫の記録はまだありません。</p>'}
       <details class="lineage-ancestors"><summary>祖父母も見る</summary><div class="lineage-grid">${grandparents.map(([label, x]) => familyCard(x, label)).join('')}</div></details>
@@ -4205,10 +4330,12 @@
     if (g && !(S.albums && S.albums[id])) { memo(g, 'アルバムをはじめた', true); save(); }
     const a = S.albums && S.albums[id];
     if (!a) { toast('アルバムが見つかりませんでした'); return; }
+    const record = g || S.familyRecords?.[id];
     const photos = a.entries.filter(e => e.img || e.pid).length;
     openSheet(`<p class="eyebrow">成長記録アルバム</p>
-      <h3 class="sheet-title">${esc(a.name)} <span class="sex ${a.sex}">${a.sex === 'M' ? '♂' : '♀'}</span></h3>
-      <p class="muted small">${esc(a.morph || '')}${g ? ` ・ いっしょに暮らして ${ageText(g)}` : ' ・ 旅立ちました'}</p>
+      <h3 class="sheet-title">${esc(record?.name || a.name)} <span class="sex ${a.sex}">${a.sex === 'M' ? '♂' : '♀'}</span></h3>
+      <p class="muted small">${visibleRecord(record) ? esc(a.morph || '') : ''}${g ? ` ・ いっしょに暮らして ${ageText(g)}` : ' ・ 旅立ちました'}</p>
+      ${compareButton(record)}
       ${g ? `<button class="act primary" data-action="snapPhoto" data-id="${id}" ${photos >= MAX_PHOTOS ? 'disabled' : ''}>いまの様子を写真にとる（${photos}/${MAX_PHOTOS}）</button>` : ''}
       <ol class="album">${a.entries.slice().reverse().map((e, i) => {
         const idx = a.entries.length - 1 - i;

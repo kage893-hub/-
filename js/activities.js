@@ -8,6 +8,13 @@
   ];
   const DEFAULT_PEN = ['corkTunnel', 'plant', 'stone'];
   const PEN_ITEMS = ['corkTunnel', 'plant', 'stone', 'knFlatRock', 'knSteps', 'knBridge', 'knStump', 'knBush', 'knPurple', 'knYellow', 'knPalm', 'knCactus', 'knMushroom', 'knBamboo'];
+  // 保存した目標の予想だけを残す。未達成時に候補を変えた場合は保存し直す。
+  function prediction(g) {
+    const f = g.prediction;
+    if (!f || !Number.isFinite(f.p) || f.p < 0 || f.p > 1 ||
+        typeof f.mom !== 'string' || typeof f.dad !== 'string' || !f.mom || !f.dad) return {};
+    return { prediction: { mom: f.mom, dad: f.dad, p: f.p, approximate: !!f.approximate } };
+  }
   function normalize(s) {
     const ids = new Set(s.geckos.map(g => g.id));
     s.favorites = [...new Set(Array.isArray(s.favorites) ? s.favorites.filter(id => ids.has(id)) : [])];
@@ -17,7 +24,7 @@
       targets.add(g.target); return true;
     }).slice(0, 5).map(g => ({ target: g.target, mom: typeof g.mom === 'string' ? g.mom : '', dad: typeof g.dad === 'string' ? g.dad : '',
       createdAt: Number.isFinite(g.createdAt) ? g.createdAt : 0, achievedAt: Number.isFinite(g.achievedAt) ? g.achievedAt : 0,
-      child: typeof g.child === 'string' ? g.child.slice(0, 40) : '', childId: typeof g.childId === 'string' ? g.childId : '' }));
+      child: typeof g.child === 'string' ? g.child.slice(0, 40) : '', childId: typeof g.childId === 'string' ? g.childId : '', ...prediction(g) }));
     // 廃止したお願いの旧記録は読み捨てず、所持品も保つ。新しい進捗は作らない。
     s.playpen = { slots: SPOTS.map((_, i) => {
       const d = s.playpen?.slots?.[i];

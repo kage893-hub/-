@@ -1155,3 +1155,68 @@ body.sheet-open { overflow: hidden; }
 .flat-tank { display: grid; place-items: center; }
 .flat-tank > .gsvg { position: absolute; height: 90%; width: 55%; transform: rotate(-66deg); filter: drop-shadow(-3px 4px 3px #4931124d); }
 .flat-tank small { position: absolute; bottom: 10px; left: 10px; font-size: 11px; color: #503d29; background: #fff9eaeb; padding: 3px 8px; border-radius: 16px; }
+
+/* 家族アルバムの比較。背景色とラベルは、並べても重ねても同じ順にする。 */
+.hatch-choices { margin-top: 9px; gap: 7px; }
+.hatch-choices .act, .cmp-entry { min-width: 0; min-height: 44px; padding-inline: 7px; font-size: 14px; }
+.hatch-choices .act:first-child { flex: 1.55; }
+.hatch-choices .act, .cmp-entry { color: var(--ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.cmp-entry { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cmp-entry svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+#comparison { --sage: color-mix(in srgb, var(--good) 14%, var(--surface)); display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cmp-heading, .cmp-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cmp-heading .eyebrow { color: var(--good); margin-bottom: 3px; }
+.cmp-heading .sheet-title { font-size: 22px; }
+.cmp-heading .act { min-height: 42px; border-radius: 22px; }
+.cmp-switch, .cmp-stages, .cmp-tools > div { display: flex; align-items: stretch; min-width: 0; }
+.cmp-switch, .cmp-tools > div { gap: 3px; padding: 4px; border-radius: 15px; background: var(--surface-2); }
+.cmp-switch button, .cmp-stages button, .cmp-tools button { flex: 1; min-width: 0; min-height: 40px; border: 0; padding: 4px 6px; font-size: 14px; font-weight: 700; color: var(--muted); border-radius: 12px; cursor: pointer; background: transparent; }
+.cmp-switch button[aria-pressed=true], .cmp-tools > div button[aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 2px 5px #21251415; }
+.cmp-stages { gap: 7px; }
+.cmp-stages button { border: 1px solid var(--line); border-radius: 24px; }
+.cmp-stages button[aria-pressed=true], .cmp-tools > button[aria-pressed=true] { color: var(--ink); background: var(--accent-soft); border-color: var(--accent); }
+.cmp-pair { display: grid; gap: 6px; }
+.cmp-pictures, .cmp-info { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; position: relative; }
+.cmp-pictures > div { aspect-ratio: 1; position: relative; overflow: hidden; border-radius: 18px; background: radial-gradient(ellipse at 42% 45%,#fffef7 0,#e6eee0 67%,#d7e3d1 100%); }
+.cmp-pictures > div:nth-child(2) { background: radial-gradient(ellipse at 42% 45%,#fffef7 0,#faeccf 67%,#efdfb8 100%); }
+.cmp-pictures img, .cmp-pictures svg.gsvg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(1px 5px 4px #4228122b); }
+.cmp-pair:not(.closeup) .gsvg, .cmp-pair:not(.closeup) .photo-wait { transform: rotate(-134deg) scale(1.22); }
+.cmp-pictures .gsvg *, .cmp-pictures .photo-wait { animation: none; }
+.cmp-info > div { text-align: center; min-width: 0; line-height: 1.45; }
+.cmp-info small, .cmp-info span { display: block; color: var(--muted); font-size: 12px; }
+.cmp-info small { background: var(--sage); color: var(--ink); border-radius: 10px; padding: 4px; font-weight: 700; }
+.cmp-info > div + div small { background: var(--accent-soft); }
+.cmp-info b { display: block; font-size: 17px; margin: 2px 0; }
+.cmp-pair.split .cmp-pictures { display: block; border-radius: 18px; overflow: hidden; height: min(75vw,34dvh,345px); }
+.cmp-pair.split .cmp-pictures > div { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
+.cmp-pair.split .cmp-pictures > div:first-child { z-index: 1; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.cmp-pair.split:not(.closeup) .gsvg { height: 100%; width: 100%; }
+.cmp-range { margin: 0; opacity: 0; cursor: ew-resize; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; touch-action: pan-y; }
+.cmp-divider { z-index: 2; position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px; transform: translateX(-1px); background: #fff; box-shadow: 0 0 5px #43332152; }
+.cmp-divider::after { content: '‹  ›'; font: bold 21px/1 sans-serif; color: #415640; background: #fffdf4; border-radius: 50%; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: 36px; height: 36px; display: grid; place-items: center; white-space: pre; box-shadow: 0 2px 7px #47331144; }
+.cmp-pictures:focus-within { outline: 2px solid var(--good); outline-offset: 2px; }
+.cmp-tools > div { flex: 1; }
+.cmp-tools > button { flex: none; min-width: 35%; border: 1px solid var(--line); min-height: 44px; color: var(--ink); }
+.cmp-tools i { display: inline-block; position: relative; vertical-align: middle; width: 15px; height: 14px; border-radius: 3px; margin: -3px 9px 0 0; border: 1.6px solid currentColor; }
+.cmp-tools i::after { content: ''; position: absolute; inset: 3px -5px -4px 4px; background: var(--surface); border: 1.6px solid; border-radius: 3px; }
+#comparison .cmp-caption { text-align: center; color: var(--muted); font-size: 12px; margin-top: -5px; }
+.cmp-note, .cmp-goal { background: var(--surface-2); padding: 12px 14px; border-radius: 16px; font-size: 14px; }
+.cmp-note b { display: block; color: var(--good); margin-bottom: 2px; font-size: 13px; }
+.cmp-note p + b { border-top: 1px dashed var(--line); margin-top: 9px; padding-top: 8px; }
+.cmp-goal { background: var(--accent-soft); }
+.cmp-genes { border-top: 1px solid var(--line); padding-top: 4px; }
+.cmp-genes summary { font-size: 15px; line-height: 44px; font-weight: 700; cursor: pointer; }
+.cmp-genes summary span { float: right; font-size: 13px; color: var(--muted); }
+.cmp-genes[open] summary span { display: none; }
+.cmp-genes table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; margin-block: 9px; }
+.cmp-genes th, .cmp-genes td { border-bottom: 1px solid var(--line); padding: 7px 3px; }
+.cmp-genes th:first-child { text-align: left; width: 43%; }
+.cmp-genes tr > :nth-child(4) { background: var(--accent-soft); font-weight: 700; }
+.cmp-genes td:last-child { white-space: nowrap; }
+@media(max-width:365px) {
+  .cmp-switch button, .cmp-stages button, .cmp-tools button, .hatch-choices .act { font-size: 13px; }
+  .cmp-switch button { padding-inline: 1px; }
+  .cmp-info small { font-size: 11px; }
+  .cmp-entry svg { display: none; }
+  #comparison { gap: 9px; }
+}
