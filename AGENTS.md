@@ -87,13 +87,14 @@
 - サーバー：`npx http-server -p 8123 -s -c-1 .`（つながらなくなったら起動しなおす）
 - Playwright ＋ Chromium、画面サイズ 390×844。swiftshader で 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から24枠への拡張、価格、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、ひらがなを検査する。
   - cage-sets は5種の300コイン・初回の家具5点・残高不足・重複受け取り防止・別ケースへの適用・再読み込み・単品販売・もようがえへの移動・ひらがなを検査する。
   - themed-decor は家具25点の実モデル・器内の水面・入口と屋根・ケージ別の絞り込み・購入と保存・水替えと湿度を検査する。
   - show-batch は星の分類、出品前の確認・取消、連打や条件変更、個別出品と報酬・記録の一致を検査する。
+  - drinking は水入れ8種と体格5段階で舌先の接触と飲み込む動作を確かめ、水面の波紋、動きの軽減、家具変更時の中断も検査する。
   - compare は同名・片親・旅立ち・予想の保存と再計算・連続ふ化・隠しモルフ・ひらがな・スマホ幅を、compare-3d は実モデルのふ化から全身・顔・成長・重ね合わせ・写真枠の維持まで検査する。
   - care-note は初回の報酬と食後の注意、通常とひらがな・5画面サイズ・文字拡大、留守明けの集計と2,500匹の一覧復帰を検査する。
   - recovery は旧形式、容量不足、写真の欠落や差し替え、破損時の自動控えと復元、別タブとの競合を検査する。

@@ -1860,7 +1860,7 @@
 
   // 形の曲げ方（描画側 GLSL と、眼球などの位置合わせ用 JS で同じ式を使う）
   const DEFORM_GLSL = `
-    uniform float uT, uPhase, uWalk, uLook, uPitch, uTilt, uCurl, uStalk, uHappy, uBreathe, uDrop, uTailFat, uTailLift, uBend, uJaw, uWag, uWhiteFeet, uFeetFrom;
+    uniform float uT, uPhase, uWalk, uLook, uPitch, uTilt, uCurl, uStalk, uHappy, uBreathe, uDrop, uTailFat, uTailLift, uBend, uJaw, uSip, uWag, uWhiteFeet, uFeetFrom;
     uniform float uPlant;
     uniform vec3 uDohyo;
     uniform vec3 uFootHome[4], uFootTarget[4];
@@ -1896,6 +1896,13 @@
       if (p.z < TAIL_V) p.z = TAIL_V + (p.z - TAIL_V) * TAIL_STRETCH;
       // 坂をのぼるときは、しっぽが床にめりこまないように持ちあげる
       if (p.z < TAIL_V) p.y += (TAIL_V - p.z) / 2.93 * uTailLift;
+      // ひと飲みごとに下あごから首へふくらみが移り、小さく戻る。
+      if (uSip > 0.0 && leg < 0.5) {
+        float wave = (p.z - mix(1.67, 1.07, uSip)) * 4.6;
+        float swell = sin(uSip * 3.14159) * exp(-wave * wave) * (1.0 - smoothstep(0.18, 0.38, p.y));
+        p.y -= swell * 0.061;
+        p.x *= 1.0 + swell * 0.046;
+      }
       // あくび：下あごを下へひらく
       if (uJaw > 0.001 && leg < 0.5) {
         float jy = 0.335 + (2.15 - p.z) * 0.06;
@@ -2070,7 +2077,7 @@
     rough.wrapS = T.RepeatWrapping;
     const shed = false;
     const U = {};
-    for (const k of ['uT', 'uPhase', 'uWalk', 'uLook', 'uPitch', 'uTilt', 'uCurl', 'uStalk', 'uHappy', 'uBreathe', 'uDrop', 'uTailFat', 'uTailLift', 'uBend', 'uJaw', 'uWag', 'uShedOn', 'uShedEdge', 'uWhiteFeet', 'uFeetFrom']) U[k] = { value: 0 };
+    for (const k of ['uT', 'uPhase', 'uWalk', 'uLook', 'uPitch', 'uTilt', 'uCurl', 'uStalk', 'uHappy', 'uBreathe', 'uDrop', 'uTailFat', 'uTailLift', 'uBend', 'uJaw', 'uSip', 'uWag', 'uShedOn', 'uShedEdge', 'uWhiteFeet', 'uFeetFrom']) U[k] = { value: 0 };
     U.uPlant = { value: 0 };
     U.uDohyo = { value: V(0, 0, 0) };
     U.uFootHome = { value: MODEL.feet.map(p => p.clone()) };
@@ -2159,6 +2166,7 @@
     const U = gk.U;
     U.uT.value = P.t; U.uPhase.value = P.phase; U.uWalk.value = P.walk; U.uLook.value = P.look;
     U.uPitch.value = P.pitch - 0.05; U.uTilt.value = P.tilt; U.uCurl.value = Math.min(P.curl, 1) * 0.9; U.uStalk.value = P.stalk;
+    U.uSip.value = P.sip || 0;
     U.uHappy.value = P.happy; U.uBreathe.value = P.breathe; U.uDrop.value = P.drop - 0.04; U.uBend.value = P.bend || 0; U.uJaw.value = (P.jaw || 0) * 0.3; U.uWag.value = P.wag || 0;
     const D = P.dohyo;
     U.uDohyo.value.set(D?.weight || 0, D?.rise || 0, D?.lean || 0);
@@ -3778,11 +3786,35 @@
     let lastDecor = [];
     // 家具の3Dモデルを読みこみおえたら、置いてある家具を作り直す
     function refreshDecor() { for (const k in boxCache) delete boxCache[k]; decorKey = ''; setDecor(lastDecor); }
+    // 口元から広がる明暗2本の波。水のメッシュ自身に描くので、器の縁を越えない。
+    const ripple = { value: new T.Vector4(0, 0, 2, 1) };
+    function waterLight(w) {
+      w.material.onBeforeCompile = shader => {
+        shader.uniforms.uWaterRing = ripple;
+        shader.vertexShader = 'varying vec2 vSurface;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nvSurface = (modelMatrix * vec4(position, 1.0)).xz;');
+        shader.fragmentShader = 'varying vec2 vSurface; uniform vec4 uWaterRing;\n' + shader.fragmentShader.replace('#include <dithering_fragment>', `
+          if (uWaterRing.z < 1.0) {
+            float t = uWaterRing.z;
+            float radius = (0.075 + 1.20 * (1.0 - (1.0 - t) * (1.0 - t))) * uWaterRing.w;
+            float d = length(vSurface - uWaterRing.xy);
+            float u = (d - radius) / max(0.016, 1.1 * fwidth(d));
+            float v = (d - radius * .64) / max(0.012, fwidth(d));
+            float fade = (1.0 - smoothstep(.32, 1., t)) * smoothstep(0., .08, t);
+            float crest = exp(-u*u) + .52 * exp(-v*v);
+            gl_FragColor.rgb *= 1.0 - .14 * exp(-(u+1.5)*(u+1.5)) * fade;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.93,1.,1.), .72 * crest * fade);
+          }
+          #include <dithering_fragment>`);
+      };
+    }
     function setDecor(list) {
       lastDecor = list || [];
       const key = JSON.stringify(list || []);
       if (key === decorKey) return;
       decorKey = key;
+      ripple.value.z = 2;
+      if (st.mode === 'drink' || st.mode === 'toDrink') { st.mode = 'idle'; st.wait = 2; st.target = null; st.lick = 0; }
       if (st.hidePeek) wake();
       st.gait = null;
       while (decorG.children.length) { const c = decorG.children.pop(); disposeTree(c); }
@@ -3959,6 +3991,11 @@
     }
 
     function setGecko(look) {
+      if (!look || look.id !== st.id) {
+        ripple.value.z = 2;
+        st.lick = st.tiltT = st.drinkPitch = 0;
+        st.sipAt = -10;
+      }
       if (!look || look.id !== st.id || look.secretMorph !== 'phoenix') {
         if (st.act?.type === 'phoenix') endAct();
         stopPhoenixEffect(true);
@@ -5399,6 +5436,45 @@
       g.tailLift = lerp(g.tailLift || 0, Math.min(lift, 3), Math.min(1, dt * 10));
     }
 
+    // 壁ぎわでは尾の収まる向きを選ぶ。水を飲むときだけ調べ、普段の歩行には影響させない。
+    function drinkTarget(w) {
+      const a = Math.atan2(st.x - w.x + rand(-.6, .6), st.z - w.z + rand(-.6, .6));
+      const d = w.r * .35 + 1.85 * .95 * st.size;
+      for (let i = 0; i < 16; i++) {
+        const angle = a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8;
+        const x = w.x + Math.sin(angle) * d, z = w.z + Math.cos(angle) * d;
+        const face = Math.atan2(w.x - x, w.z - z);
+        if (wallClearance({ x, z, yaw: face, size: st.size }) >= .09 && freeAt(x, z, .45 * st.size))
+          return { x, z, face, water: w };
+      }
+      return null;
+    }
+    // 舌先が水に触れたときだけ、波紋と飲み込む動作を始める。
+    const tip = V(0, 0, 0);
+    function stepDrinking(dt) {
+      if (ripple.value.z < 1) ripple.value.z += dt / .83;
+      const w = st.mode === 'drink' && st.target?.water;
+      if (!w || P.tongue <= .4 || st.hand || st.pair || st.sleeping || st.hidePeek ||
+          st.playpen || edit || st.act?.pose || st.act?.type === 'phoenix') return;
+      const { tongue, mouth, glb } = st.gk;
+      // r128 の localToWorld は直前の描画行列を使う。今の姿勢を先に反映する。
+      tongue.updateWorldMatrix(true, false);
+      tongue.localToWorld(tip.set(0, 0, 1));
+      if (glb) {
+        // 舌の根元は口の中に保ち、坂や器の高さに合わせて先を水面に沿わせる。
+        const radius = tongue.scale.z;
+        const angle = (tip.y - w.y + .008 * st.size) / ((2 * radius - .07) * st.size * .95);
+        tongue.rotateX(clamp(angle, -.72, .72) * smooth(Math.min(1, (P.tongue - .4) / .49)));
+        tongue.position.copy(tip.set(0, 0, radius - .07).applyQuaternion(tongue.quaternion)).add(mouth.position);
+        tongue.updateWorldMatrix(false, false);
+        tongue.localToWorld(tip.set(0, 0, 1));
+      }
+      if (st.lick > .24 && st.lick <= .57 && st.t - st.sipAt > .67 &&
+          Math.hypot(tip.x - w.x, tip.z - w.z) < w.r && Math.abs(tip.y - w.y) < .026 * st.size) {
+        st.sipAt = st.t;
+        if (!reducedMotion()) ripple.value.set(tip.x, tip.z, 0, w.r);
+      }
+    }
     function stepGecko(dt) {
       const gk = st.gk;
       if (!gk) return;
@@ -5490,7 +5566,11 @@
           if (st.mode === 'drink') {
             st.lickT -= dt; if (st.lickT <= 0) { st.lick = 0.9; st.lickT = rand(0.9, 1.4); }
             const w = st.target && st.target.water;
-            if (w) { const my = mouthWorld().y; st.drinkPitch = clamp((st.drinkPitch || 0) + (my - (w.y + 0.04)) * dt * 6, -0.3, 0.8); }
+            if (w) {
+              // 体の大きさに合わせ、舌先だけを水面まで下ろす。
+              const err = (mouthWorld().y - w.y) / S - .056;
+              st.drinkPitch = clamp((st.drinkPitch || 0) + err * dt * 6, -.42, .8);
+            }
           }
           if (st.wait <= 0) { const was = st.mode; st.mode = 'idle'; st.wait = calmRest(); if (was === 'bask' && Math.random() < 0.4) startAct('yawn'); }
         } else if (st.mode === 'walk' || st.mode === 'toHide' || st.mode === 'toDrink' || st.mode === 'toBask') {
@@ -5514,7 +5594,7 @@
           if (Math.hypot(st.target.x - st.x, st.target.z - st.z) < 0.15) {
             if (st.mode === 'toHide' && st.target.next) st.target = st.target.next;
             else if (st.mode === 'toHide') { st.sleeping = true; st.wait = (st.night ? rand(30, 60) : rand(60, 120)) * st.profile.rest; st.zzz = 0.8; st.mode = 'idle'; seen('hide'); }
-            else if (st.mode === 'toDrink') { st.mode = 'drink'; st.wait = rand(3, 5); st.lickT = 0.2; seen('drink'); }
+            else if (st.mode === 'toDrink') { st.mode = 'drink'; st.wait = rand(3, 5); st.lickT = 0.28; st.sipAt = -10; seen('drink'); }
             else if (st.mode === 'toBask') { st.mode = 'bask'; st.wait = rand(8, 16); seen('bask'); }
             else { st.mode = 'idle'; st.wait = calmRest(); }
           }
@@ -5531,14 +5611,8 @@
               return { x, z, face: Math.atan2(o.x - x, o.z - z) };
             };
             const r0 = Math.random();
-            if (dish && r0 < 0.14) {
-              // 口が水の真ん中あたりに来るように、器のふちに前足をかけて止まる
-              const w = dish.water;
-              const a = Math.atan2(st.x - w.x + rand(-0.6, 0.6), st.z - w.z + rand(-0.6, 0.6));
-              const d = w.r * 0.35 + 1.85 * 0.95 * st.size;
-              const x = clamp(w.x + Math.sin(a) * d, -BOUNDS.x + 1.4, BOUNDS.x - 1.4), z = clamp(w.z + Math.cos(a) * d, BOUNDS.zMin + 1.4, BOUNDS.zMax - 1);
-              st.mode = 'toDrink'; st.target = { x, z, face: Math.atan2(w.x - x, w.z - z), water: w };
-            }
+            const drink = dish && r0 < .14 && drinkTarget(dish.water);
+            if (drink) { st.mode = 'toDrink'; st.target = drink; }
             else if (stone && !st.night && r0 < 0.28) { st.mode = 'toBask'; st.target = { x: stone.x + rand(-0.3, 0.3), z: stone.z + rand(-0.3, 0.3), face: rand(0, 6.28) }; }
             else if ((!st.night || st.heatPref < 0) && Math.random() < (st.heatPref < 0 ? 0.5 : st.profile.hide) && HIDE) { st.mode = 'toHide'; st.target = HIDE.tunnel ? { x: HIDE.door.x, z: HIDE.door.z, next: { x: HIDE.x, z: HIDE.z } } : { x: HIDE.x, z: HIDE.z }; }
             else if (!st.night && Math.random() < 0.12) { st.sleeping = true; st.wait = rand(45, 90) * st.profile.rest; st.zzz = 0.8; seen('nap'); }
@@ -5629,7 +5703,8 @@
       P.look = st.look + (st.eatLook || 0);
       // 歩くときは一歩ごとに頭が小さく上下する
       if (st.mode !== 'drink') st.drinkPitch = lerp(st.drinkPitch || 0, 0, Math.min(1, dt * 3));
-      P.pitch = st.pitch + (st.eatPitch || 0) + (st.drinkPitch || 0) + Math.sin(st.phase * 2) * 0.012 * st.walkW;
+      P.sip = st.mode === 'drink' && st.t - st.sipAt < .52 ? clamp((st.t - st.sipAt) / .52, 0, 1) : 0;
+      P.pitch = st.pitch + (st.eatPitch || 0) + (st.drinkPitch || 0) - .045 * Math.sin(P.sip * Math.PI) + Math.sin(st.phase * 2) * 0.012 * st.walkW;
       P.tilt = (st.tiltT > 0 ? Math.sin(Math.min(1, st.tiltT) * Math.PI) * 0.22 : 0) + (st.happy > 0 ? Math.sin(st.t * 2.2) * 0.025 : 0);
       P.bend = st.bend;
       // しぐさの姿勢（なめらかに切りかえる）
@@ -5681,6 +5756,7 @@
       }, P.drop);
       if (gk.glb) { P.phase = st.phase; P.walk = st.walkW; }
       pose(gk, P);
+      stepDrinking(dt);
       blob.position.x = st.x;
       blob.position.y = 0.012 + st.y;
       blob.position.z = st.z;
@@ -5803,7 +5879,11 @@
         st.waterDirty = k;
         decorG.traverse(o => {
           if (!o.isMesh || o.name !== 'water') return;
-          if (!o.userData.base) { o.material = o.material.clone(); o.userData.base = o.material.color.clone(); }
+          if (!o.userData.base) {
+            o.userData.base = o.material.color.clone();
+            waterLight(o);
+            o.material.needsUpdate = true;
+          }
           o.material.color.copy(o.userData.base).lerp(new T.Color('#8C8A5A'), k * 0.55);
         });
       },
