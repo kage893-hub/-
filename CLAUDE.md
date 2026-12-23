@@ -79,6 +79,7 @@
 - 読み出しに失敗したデータは新規ゲームで上書きしない。復元は検査と確認の後、新しい写真を別キーに置き、本体を保存してから不要な写真を消す。容量不足のときは仮置きしたものだけを片付ける。自動の控えは本体の保存成功後に IndexedDB の `leopa-recovery` に写真込みで1件。初回以降は同じ起動中に10分以上空ける。リセット時にはこの控えも消す。
 - `S.careGroups` は名前（12文字以内）と在籍中の個体IDで最大20組。重複所属でき、削除してもレオパとお気に入りを残す。旅立ちは販売を含めて所属とお気に入りを外す。
 - 日曜のコオロギS・Mはシッターの今から24時間分の不足見込みを転記する。延長後の全期間と区別する。入場と購入は別々に確認し、25%引き、閉場・残高・不足数の再確認を維持する。
+- 品評会の部門別の評価は `showRating` にまとめる。従来の計算値を下限にし、発現した見た目や図鑑の条件、大型化、本人の隠しモルフのうち最も高い点を採用する。星には四捨五入した基礎点、最終点には丸める前の85%を使う。理由は表示用で、保存しない。
 - 品評会の `g.showBest` は部門IDごとの最高総合点。初回は記録のみ。名前だけの過去の履歴は紐付けない。一括結果は審査後に表示用だけを入賞、自己ベスト更新、ほかの順に並べる。
 - 一覧は表示するページだけ描画する。品評会の一括出品は全ページのうち同じ星で出品可能な子を確認画面に出し、確定時に日付・出品資格・星を再検査する。審査・報酬は個別出品と共通。チャンピオン大会は従来どおり1匹。
 - 卵の模様と揺れは卵ごとに決める。3Dの孵化は殻の上下とひびの境界を合わせ、隠しモルフの演出と3Dが使えない場合の2D演出も保つ。
@@ -91,7 +92,7 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best・show-rating）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から24枠への拡張、価格、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、ひらがなを検査する。
@@ -100,6 +101,7 @@
   - show-batch は星の分類、出品前の確認・取消、連打や条件変更、個別出品と報酬・記録の一致を検査する。
   - care-groups はグループの重複所属・検索・画面復帰・編集・削除・旅立ち・ひらがなと2,500匹の一括選択を検査する。
   - sitter-order は日曜の不足分転記・入場の取消・延長中の24時間・在庫の再確認・手入力・25%引き・連打・残高・閉場を検査する。
+  - show-rating は通常30種・隠し5種と6部門、無地の斑点30,603通り、図鑑の境界、得点と星の下限、出品前の特徴変更と再検査、審査理由、個別と一括の一致、ひらがなを検査する。
   - show-best は個体・部門別の自己ベスト、初参加と同点、同名、入賞順・絞り込み・報酬と再読み込みを検査する。
   - drinking は水入れ8種と体格5段階で舌先の接触と飲み込む動作を確かめ、水面の波紋、動きの軽減、家具変更時の中断も検査する。
   - compare は同名・片親・旅立ち・予想の保存と再計算・連続ふ化・隠しモルフ・ひらがな・スマホ幅を、compare-3d は実モデルのふ化から全身・顔・成長・重ね合わせ・写真枠の維持まで検査する。

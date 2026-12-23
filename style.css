@@ -610,6 +610,11 @@ button { font: inherit; color: inherit; }
 .show-summary + .show-rec b { font-size: clamp(12px, 3.4vw, 16px); }
 #showList .row-main { overflow-wrap: anywhere; }
 #showList .row > svg { width: 28px; flex: none; }
+.show-rating { display: grid; gap: 2px; text-align: right; color: var(--ink); font-weight: 700; }
+.row-main .show-highlight {
+  width: fit-content; max-width: 100%; margin-top: 3px; padding: 2px 7px; border-radius: 7px;
+  color: var(--ink); background: color-mix(in srgb, var(--good) 15%, var(--surface)); font-weight: 700;
+}
 .show-stars { color: #E3A82B; letter-spacing: 1px; font-size: 13px; }
 .show-judge { text-align: center; padding: 30px 0; }
 .judge-spin { font-size: 44px; animation: judge 1.6s ease-in-out infinite; }
@@ -1297,6 +1302,7 @@ html.kids .group-find { grid-template-columns: minmax(0,1fr) minmax(122px,43%); 
 .show-result .show-new-best { margin-inline: auto; }
 .show-summary { flex-wrap: wrap; gap: 6px; }
 @media(max-width:360px) {
+  #showList .row { gap: 7px; padding-inline: 8px; }
   .care-heading .sheet-title { font-size: 17px; }
   .care-heading .act, .sitter-orders .act, .bulk-forecast .act { padding-inline: 9px; font-size: 13px; }
   .group-member, .show-placing { gap: 7px; }

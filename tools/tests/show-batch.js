@@ -25,8 +25,9 @@ fs.mkdirSync(OUT, { recursive: true });
       s.geckos = ['ひなた', 'レモン', 'あんず', 'しろまる', 'ベビー', 'もなか'].map((name, i) => ({
         ...structuredClone(g), name, id: 'g' + (i + 1), growth: i === 4 ? 10 : 160,
         tang: i === 3 ? 0 : 100, showDay: i === 5 ? T.todayKey() : '',
-        genes: LeopaGenetics.normGenes(i === 3 ? { snow: 2, ecl: 2, alb: 2, bliz: 2 } : {}),
-        poly: { ...g.poly, spots: i === 3 ? 100 : 0, head: i === 3 ? 100 : 0, carrot: i === 3 ? 0 : 100,
+        // どの日の部門でも星が分かれるよう、無地とSHTCTBの成立を避ける。
+        genes: LeopaGenetics.normGenes(i === 3 ? { snow: 2, ecl: 2, alb: 2 } : {}),
+        poly: { ...g.poly, mel: 8, spots: i === 3 ? 100 : 30, head: i === 3 ? 100 : 0, carrot: i === 3 ? 0 : 100,
           lav: i === 3 ? 100 : 0, aberrant: i === 3 ? 0 : 100, blotch: i === 3 ? 0 : 100 },
       }));
       s.cases = 6; s.tut = { step: 99 }; s.showRec = { champ: 0 }; T.simulate(Date.now());

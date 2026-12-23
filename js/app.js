@@ -2223,15 +2223,15 @@
           <span class="show-stars" aria-label="星${n}つ">${starText(n)}</span><b>${count}匹</b><span>確認へ ›</span></button>`).join('');
       openSheet(`<p class="eyebrow">${lv.mark} ・ ${lv.name}</p>
         <h3 class="sheet-title">${th.name}にエントリー</h3>
-        <p class="muted small">審査のポイント：${th.point}。★はこの部門での見た目の評価です。</p>
+        <p class="muted small">審査のポイント：${th.point}。★はこの部門の基礎点で決まります。お世話と当日の調子で最終点が変わります。</p>
         ${groups ? `<h4 class="h3">同じ星の子をまとめて出品</h4><div class="show-groups">${groups}</div><h4 class="h3">1匹ずつ出品</h4>` : ''}
         <div class="list" id="showList"></div>
         <button class="act" data-action="closeSheet">やめる</button>`);
-      fillList($('#showList'), rows, ({ g, why, stars }) =>
+      fillList($('#showList'), rows, ({ g, why, stars, base, highlight }) =>
         `<button class="row" data-action="showEnter" data-lv="${esc(t.dataset.lv)}" data-id="${esc(g.id)}" ${why ? 'disabled' : ''}>
           <span class="row-art">${A.swatch(g)}</span>
-          <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}${why ? ' ・ ' + why : ''}</small></span>
-          <span class="row-side show-stars" aria-label="部門の評価">${why ? '' : starText(stars)}</span></button>`);
+          <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}${why ? ' ・ ' + why : ''}</small>${why ? '' : showHighlight(highlight)}</span>
+          ${why ? '' : `<span class="row-side show-rating"><span class="show-stars" aria-label="星${stars}つ">${starText(stars)}</span>基礎 ${base}点</span>`}</button>`);
     },
     showConfirm(t) {
       const index = SHOW_LEVELS.findIndex(lv => lv.id === t.dataset.lv);
@@ -2250,8 +2250,9 @@
       const labels = showLabels(group.map(row => row.g));
       // 確認したIDをこの画面だけに持たせる。日付や対象が変わったときは確定しない。
       $('#sheetBody [data-action=showBatch]').entry = { lv, th, day, n, ids: group.map(row => row.g.id) };
-      fillList($('#showList'), group, ({ g }) => `<div class="row static">
-        ${A.swatch(g)}<span class="row-main"><b>${esc(labels.get(g))} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small></span></div>`, 0, 20);
+      fillList($('#showList'), group, ({ g, base, highlight }) => `<div class="row static">
+        ${A.swatch(g)}<span class="row-main"><b>${esc(labels.get(g))} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small>${showHighlight(highlight)}</span>
+        <span class="row-side show-rating">基礎 ${base}点</span></div>`, 0, 20);
     },
     showBatch(t) {
       if (!t.isConnected || !t.entry || t.disabled) return;
@@ -2268,7 +2269,7 @@
       const results = group.map(g => {
         const { rank, coins, me, previous } = judgeShow(g, lv, th, day);
         ranks[rank]++; total += coins;
-        return { name: labels.get(g), rank, coins, score: me.total, previous, improved: previous != null && me.total > previous };
+        return { name: labels.get(g), rank, coins, score: me.total, highlight: me.highlight, previous, improved: previous != null && me.total > previous };
       });
       save(); renderView(); sfx(ranks[1] ? 'hatch' : 'coin');
       showBatchResults(lv, th, n, ranks, total, results);
@@ -2283,7 +2284,8 @@
       if (!result) return;
       const { rank, coins, all, me, previous } = result;
       save();
-      const comment = me.base >= 80 ? 'この部門の特徴がとてもよく出ています' : me.base >= 60 ? '部門の特徴がしっかり出ています' : me.base >= 40 ? '特徴はひかえめ。血統を重ねるともっと伸びそう' : 'この部門とは少し相性がよくないかも';
+      const comment = me.highlight ? `「${me.highlight}」が目を引きました` :
+        me.base >= 80 ? 'この部門の特徴がとてもよく出ています' : me.base >= 60 ? '部門の特徴がしっかり出ています' : me.base >= 40 ? '特徴はひかえめ。血統を重ねるともっと伸びそう' : 'この部門とは少し相性がよくないかも';
       const cond = me.cond >= 15 ? 'コンディションは最高です' : me.cond >= 9 ? 'コンディションも良好' : 'お世話をしてから出ると、もっと点が伸びます';
       sfx(rank === 1 ? 'hatch' : 'coin');
       openSheet(`<div class="show-result">
@@ -2294,8 +2296,8 @@
         <div class="reveal-art">${portrait(g, stageOf(g), nameOf(g))}</div>
         <ol class="show-rank">${all.map((x, i) => `<li class="${x.me ? 'me' : ''}"><span>${i + 1}位</span><b>${esc(x.name)}</b><small>${x.total}点</small></li>`).join('')}</ol>
         ${previous != null && me.total > previous ? `<p class="show-new-best">自己ベスト更新　<span>${previous}点 → ${me.total}点</span></p>` : ''}
-        <div class="show-break"><span>見た目 <b>${Math.round(me.base * 0.85)}</b></span><span>お世話 <b>${me.cond >= 0 ? '+' : ''}${me.cond}</b></span><span>当日の調子 <b>${me.luck >= 0 ? '+' : ''}${me.luck}</b></span></div>
-        <p class="small">審査員より：「${comment}。${cond}」</p>
+        <div class="show-break"><span>基礎点の85% <b>${me.appearance}</b></span><span>お世話 <b>${me.cond >= 0 ? '+' : ''}${me.cond}</b></span><span>当日の調子 <b>${me.luck >= 0 ? '+' : ''}${me.luck}</b></span></div>
+        <p class="small">審査員より　${comment}。${cond}。</p>
         ${coins ? `<p><b>${coins} コイン</b>もらいました！</p>` : `<p class="muted small">今回は入賞ならず。また${champ ? '来週' : '明日'}チャレンジしよう</p>`}
         <button class="act primary" data-action="closeSheet">とじる</button>
       </div>`);
@@ -2882,15 +2884,70 @@
     { id: 'region', name: '地方大会', mark: '中級', mean: 62, reward: 60, note: '血統のいい子がそろう' },
     { id: 'nation', name: '全国大会', mark: '上級', mean: 77, reward: 100, note: 'トップブリーダーの子が集まる' },
   ];
-  const P0 = x => (x.poly || {});
+  // これまでの採点を下限にする。丸めは星の表示と最終点の計算でそれぞれ行う。
+  const P0 = x => x.poly || {};
+  const rareGenes = x => 30 + ['alb', 'ecl', 'bliz', 'bell'].reduce((n, k) => n + (x.genes[k] === 2 ? 16 : 0), 0)
+    + x.genes.snow * 9 + giantOf(x) * 6;
+  const monoPoints = (x, yellow) => (x.genes.snow ? 45 : 0) + (x.genes.snow === 2 ? 15 : 0)
+    + (x.genes.ecl === 2 ? 10 : 0) + (100 - yellow) * 0.3 + (x.genes.bliz === 2 ? 10 : 0);
   const SHOW_THEMES = [
-    { id: 'orange', name: 'オレンジ部門', point: 'タンジェリン度の高さと、しっぽのオレンジ', score: x => x.tang * 0.65 + P0(x).carrot * 0.35 },
-    { id: 'hypo', name: 'すっきり部門', point: '体と頭の斑点が少なく、すっきりしていること', score: x => (100 - P0(x).spots) * 0.6 + (100 - P0(x).head) * 0.4 },
-    { id: 'pattern', name: 'パターン部門', point: '模様の乱れと、斑点の迫力', score: x => P0(x).aberrant * 0.6 + P0(x).blotch * 0.4 },
-    { id: 'lav', name: 'ラベンダー部門', point: 'ラベンダー色の濃さ（黄色はひかえめに）', score: x => P0(x).lav * 0.8 + (100 - x.tang) * 0.2 },
-    { id: 'mono', name: 'モノトーン部門', point: 'マックスノーなどの白と黒のコントラスト', score: x => Math.min(100, (x.genes.snow ? 45 : 0) + (x.genes.snow === 2 ? 15 : 0) + (x.genes.ecl === 2 ? 10 : 0) + (100 - x.tang) * 0.3 + (x.genes.bliz === 2 ? 10 : 0)) },
-    { id: 'rare', name: '総合部門', point: '珍しいモルフかどうかと、全体のバランス', score: x => Math.min(100, 30 + ['alb', 'ecl', 'bliz', 'bell'].reduce((n, k) => n + (x.genes[k] === 2 ? 16 : 0), 0) + x.genes.snow * 9 + (x.genes.giant || 0) * 6 + Math.max(x.tang, P0(x).carrot, 100 - P0(x).spots, P0(x).aberrant, P0(x).lav) * 0.3) },
+    { id: 'orange', name: 'オレンジ部門', point: '体としっぽに出るオレンジのあざやかさ', baseline: x => x.tang * 0.65 + P0(x).carrot * 0.35 },
+    { id: 'hypo', name: 'すっきり部門', point: '体と頭の斑点の少なさ。無地のブリザードは満点', baseline: x => (100 - P0(x).spots) * 0.6 + (100 - P0(x).head) * 0.4 },
+    { id: 'pattern', name: 'パターン部門', point: '模様の乱れや斑点の迫力、細かな斑点の集まり', baseline: x => P0(x).aberrant * 0.6 + P0(x).blotch * 0.4 },
+    { id: 'lav', name: 'ラベンダー部門', point: 'ラベンダー色の濃さ（黄色はひかえめに）', baseline: x => P0(x).lav * 0.8 + (100 - x.tang) * 0.2 },
+    { id: 'mono', name: 'モノトーン部門', point: 'マックスノーなどの白と黒のコントラスト', baseline: x => monoPoints(x, x.tang) },
+    { id: 'rare', name: '総合部門', point: 'モルフの珍しさ、色や模様の組み合わせ、体格', baseline: x => rareGenes(x) + Math.max(x.tang, P0(x).carrot, 100 - P0(x).spots, P0(x).aberrant, P0(x).lav) * 0.3 },
   ];
+  // 固定の姿は、その子自身が発見済みのときだけ評価する。親の血統や解禁状況から推測しない。
+  const SHOW_SPECIAL = {
+    gold: { orange: [95, 'しっぽまで続く金色'], hypo: [100, '斑点のない金色'], rare: [95, '全身をつつむ金色'] },
+    prism: { pattern: [95, '虹色のグラデーション'], rare: [100, '5つの遺伝子の組み合わせ'] },
+    stardust: { pattern: [100, '星空の模様'], rare: [95, '夜空に浮かぶ星の輝き'] },
+    phoenix: { orange: [100, '体としっぽを走る炎'], rare: [100, '世代をこえてつないだ血統'] },
+    yokozuna: { rare: [100, '150gをこえた大きな体格'] },
+  };
+  // 図鑑と同じ判定を使う。全図鑑の検索や、欠けた値を乱数で補う処理は採点中に行わない。
+  const nightEntry = G.targetEntry('ブラックナイト'), galaxyEntry = G.targetEntry('ギャラクシー');
+  const shtctbEntry = G.targetEntry('SHTCTB'), sunglowEntry = G.targetEntry('サングロー');
+  function showRating(g, th) {
+    const id = th.id, p = P0(g), genes = g.genes;
+    let value = clamp(th.baseline(g)), highlight = '';
+    // 特徴が重なっても足し合わせず、一番高い評価とその理由を残す。
+    function consider(points, reason) {
+      if (points >= value) { value = clamp(points); highlight = reason; }
+    }
+    const special = SHOW_SPECIAL[g.secretMorph];
+    if (!special || isYokozuna(g)) {
+      if (id === 'hypo') {
+        if (genes.bliz === 2) consider(100, '体も頭も無地');
+        else if (genes.snow !== 2 && p.aberrant < G.THRESH.jungle) {
+          // 3Dで斑点が消える境界。帯模様や、細かな点が必ず出るスノー系には適用しない。
+          const body = p.spots < G.THRESH.superHypo, head = p.head < G.THRESH.baldy;
+          if (body || head) consider((body ? 100 : 100 - p.spots) * 0.6 + (head ? 100 : 100 - p.head) * 0.4,
+            body && head ? '体も頭も無地' : body ? '体に斑点なし' : '頭に斑点なし');
+        }
+      }
+      // 地色が固定される組み合わせでは、表に出ないタンジェリン度で減点しない。
+      if (genes.snow === 2 || (genes.bliz === 2 && genes.alb === 2)) {
+        if (id === 'mono') consider(monoPoints(g, 0), '黄色のない地色');
+        if (id === 'lav') consider(p.lav * 0.8 + 20, '黄色のない地色');
+      }
+      if (id === 'pattern' && galaxyEntry.test(genes, g.tang, p)) consider((100 + p.spots) / 2, '細かな斑点がびっしり');
+      if (id === 'rare') {
+        if (giantOf(g) === 1) consider(50, '大きな体格');
+        if (giantOf(g) === 2) {
+          const line = giantLineOf(g);
+          consider(60 + line * 5, line ? '大型化 ' + line + '段階' : 'とても大きな体格');
+        }
+        if (nightEntry.test(genes, g.tang, p)) consider(p.mel, '全身の黒さ');
+        if (galaxyEntry.test(genes, g.tang, p)) consider(rareGenes(g) + p.spots * 0.3, '白い地に広がる細かな斑点');
+        if (sunglowEntry.test(genes, g.tang, p)) consider((g.tang + 100 - p.spots) / 2, '斑点の少ないオレンジ');
+        if (shtctbEntry.test(genes, g.tang, p)) consider((g.tang + p.carrot + 100 - p.spots + 100 - p.head) / 4, '4つの特徴がそろった姿');
+      }
+    }
+    if (special?.[id]) consider(...special[id]);
+    return { value, highlight };
+  }
   const RIVALS = ['ヤモリ堂', '荒野レプタイルズ', 'ひだまりブリーダーズ', 'しっぽ工房', 'みかん畑ファーム', 'ガラス屋さん', 'ナイトゲッコー', 'さばくのおうち', 'こもれびレプ', 'ぷにぷに舎'];
   const RNAMES = ['コハク', 'ネロ', 'ルビー', 'ソラ', 'マシュ', 'カカオ', 'ユキ', 'ヒノキ', 'モモ', 'ジン', 'アオ', 'キナ', 'レモ', 'ハク'];
   const strHash = str => { let h = 2166136261; for (const c of str) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
@@ -2901,10 +2958,11 @@
     return (g.hunger >= 60 ? 5 : g.hunger >= 35 ? 2 : 0) + (g.clean >= 60 ? 5 : g.clean >= 35 ? 2 : 0) + Math.min(5, g.tame / 20) + Math.min(5, g.growth / GROWTH.max * 5) + (stageOf(g) === 'young' ? -12 : 0);
   }
   function showScore(g, th, day) {
-    const base = clamp(th.score(g), 0, 100);
+    const { value, highlight } = showRating(g, th);
+    const appearance = value * 0.85, cond = showCond(g);
     const r = prngApp(strHash(day + g.id + th.id));
     const luck = (r() - 0.5) * 8;
-    return { base: Math.round(base), cond: Math.round(showCond(g)), luck: Math.round(luck), total: Math.round(base * 0.85 + showCond(g) + luck) };
+    return { base: Math.round(value), highlight, appearance: Math.round(appearance), cond: Math.round(cond), luck: Math.round(luck), total: Math.round(appearance + cond + luck) };
   }
   function prngApp(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   function showBlock(g, day) {
@@ -2914,11 +2972,12 @@
   }
   const showStars = base => clamp(Math.round(base / 20), 1, 5);
   const starText = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const showHighlight = text => text ? `<small class="show-highlight">${esc(text)}</small>` : '';
   function showRows(lv, th, day) {
     return S.geckos.map(g => {
       const why = lv === CHAMP ? (stageOf(g) === 'baby' ? 'ベビーはまだ出られません' : '') : showBlock(g, day);
-      const base = showScore(g, th, day).base;
-      return { g, why, base, stars: showStars(base), group: !why ? 0 : g.showDay === day ? 2 : 1 };
+      const { value, highlight } = showRating(g, th), base = Math.round(value);
+      return { g, why, base, highlight, stars: showStars(base), group: !why ? 0 : g.showDay === day ? 2 : 1 };
     }).sort((a, b) => a.group - b.group || b.base - a.base);
   }
   // 個別・まとめてのどちらでも同じ対戦相手、賞金、成績、アルバム記録を使う。
@@ -2985,7 +3044,7 @@
       buttons.forEach((b, j) => b.setAttribute('aria-pressed', j === i));
       fillList($('#showList'), groups[i][1], r => `<div class="row static show-placing">
         <b class="place rank-${r.rank}">${r.rank}位</b>
-        <span class="row-main"><b>${esc(r.name)}</b>${r.improved ? `<small class="show-new-best">自己ベスト　<span>${r.previous}点 → ${r.score}点</span></small>` : `<small>${r.score}点</small>`}</span>
+        <span class="row-main"><b>${esc(r.name)}</b>${r.improved ? `<small class="show-new-best">自己ベスト　<span>${r.previous}点 → ${r.score}点</span></small>` : `<small>${r.score}点</small>`}${showHighlight(r.highlight)}</span>
         <span class="row-side price">${r.coins}</span></div>`, 0, 20);
     }
     buttons.forEach((b, i) => b.onclick = () => display(i));
@@ -3011,7 +3070,9 @@
       <div class="show-rec">${[...SHOW_LEVELS, { id: 'champ', name: 'チャンピオン大会' }].map(lv => `<div><small>${lv.name}</small><b>${(rec[lv.id] || 0)}</b><small>回優勝</small></div>`).join('')}</div>
       ${hist.length ? `<div class="list">${hist.map(h => `<div class="row static"><span class="row-main"><b>${esc(h.name)} ・ ${h.rank}位</b><small>${esc(h.lv)} ${esc(h.theme)} ・ ${h.score}点 ・ ${esc(h.date)}</small></span><span class="row-side">${h.rank === 1 ? '<span class="pill good">優勝</span>' : h.coins ? '+' + h.coins : ''}</span></div>`).join('')}</div>` : '<p class="muted small">まだ出場していません。</p>'}
       <div class="card guide"><h3 class="h3">品評会のコツ</h3>
-        <p>部門ごとに見られる特徴がちがいます。オレンジ部門ならタンジェリン度としっぽのオレンジが高い子、すっきり部門なら斑点の少ない子が有利です。</p>
+        <p>★は部門ごとの基礎点で決まります。30点で★2、50点で★3、70点で★4、90点で★5です。</p>
+        <p>すっきり部門では無地のブリザードが満点。総合部門ではブラックナイトの黒さや、何代もかけて育てた大きな体格も評価されます。</p>
+        <p>最終点は、基礎点の85%にお世話と当日の調子を足すので、100点をこえることもあります。計算には表示前の小数を使い、最後に四捨五入します。</p>
         <p>ふだんのお世話も点数に入ります。ごはんとおそうじをすませて、なれ度の高い子で出場しよう。ヤングも出られますが、アダルトのほうが有利です。</p>
         <p>上の大会で勝つには、目的の特徴を強めるように何代もブリードして、血統を作っていくのが近道です。</p></div>`;
   }
