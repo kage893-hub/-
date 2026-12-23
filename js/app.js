@@ -128,13 +128,22 @@
     const now = Date.now(); simulate(now); renderView();
     const active = sitterActive(now), hours = (active ? S.sitter.until - now : 0) / HOUR + 24, estimate = sitterFoodEstimate(hours), quote = ++sitterQuoteCounter;
     sitterQuote = quote;
+    // まとめ買いは延長の長さにかかわらず、ここから実時間24時間分だけ。
+    const info = expoInfo(now);
+    const shortage = info?.open ? (active ? sitterFoodEstimate(24) : estimate).short : {};
+    const orders = Object.entries(shortage).map(([kind, n]) =>
+      `<button class="act sm" data-action="expoEnter" data-kind="${kind}" data-day="${info.key}">
+        <span>${FOODS[kind].name}　<span>約${n}匹</span></span><span>数量を入力 ›</span></button>`).join('');
     openSheet(`<div class="sitter-sheet"><h3 class="sheet-title">ペットシッター</h3><p class="sitter-price"><b>実時間24時間</b><span>全員まとめて 100コイン</span></p>
       ${active ? `<p class="notice">お世話中 ・ あと${sitterLeft(S.sitter.until - now)}<br>終了：${sitterDate(S.sitter.until)}<br>延長すると、この終了時刻に24時間を追加します。</p>` : '<p class="small">アプリを閉じている間も、留守中のお世話を次に開いたときに反映します。1倍・3倍・12倍でも、契約は実時間24時間です。</p>'}
       <ul class="sitter-rules small"><li>飼っている全員の、おなかが60以下になったら90程度までごはん。</li><li>フン・食べ残しの回収とケースのおそうじ、水入れの水替え。</li><li>エサは持っているものを使い、成長段階に合うコオロギを優先します。</li><li>病院・脱皮のケア・繁殖・買い物はおまかせできません。</li></ul>
       <div class="card sitter-stock"><b>${active ? '延長後の終了まで' : '24時間'}のエサの目安</b><p class="small">いまいる${S.geckos.length}匹の、おなかの減る速さに合わせて見積もっています。</p>
         ${Object.keys(estimate.short).length ? `<p class="notice small">エサが足りない見込みです。${Object.entries(estimate.short).map(([k, n]) => `${FOODS[k].name} あと約${n}匹`).join('・')}を用意すると安心です。不足すると、ごはんをあげられない子が出ます。</p>` : '<p class="small good">いまの在庫で足りそうです。</p>'}
-        <p class="muted small">${Object.entries(estimate.used).filter(([, n]) => n).map(([k, n]) => `${FOODS[k].name} 約${n}${FOODS[k].unit || '匹'}`).join(' ・ ') || 'いまの状態では、給餌の予定はありません。'}</p>
+        <p class="muted small">${Object.entries(estimate.used).filter(([, n]) => n).map(([k, n]) => `${FOODS[k].name} 約${n}${FOODS[k].unit || '匹'}`).join(' ・ ') || (Object.keys(estimate.short).length ? 'いま使えるエサがありません。' : 'いまの状態では、給餌の予定はありません。')}</p>
         <p class="muted small">成長・脱皮・食欲で変わる目安です。新しくおむかえした子もお世話します。カルシウムは「ごはん」の設定どおり、在庫がある分だけ使います。</p>
+        ${orders ? `<div class="sitter-orders"><b>日曜のまとめ買い <span>・ ${bulkDiscount}%引き</span></b>
+          <p class="small">今から24時間の不足分です。数量と金額を確認してから買えます。${S.expo?.day === info.key && S.expo.ticket ? '' : `入場には別に${EXPO_TICKET}コインかかります。`}</p>
+          ${orders}</div>` : ''}
         <button class="act ghost sm" data-action="sitterShop">ごはんを補充する</button></div>
       <p class="muted small">ベビーに大きすぎるエサや、食べなれていない練り餌は使いません。ミルワームは続けすぎず、脱皮前で白いときは給餌を待ちます。自動のお世話ではコイン・今日のおせわ・お世話の実績は増えません。</p>
       <button class="act primary wide" data-action="sitterBuy" data-quote="${quote}" ${S.coins < SITTER_COST || !S.geckos.length ? 'disabled' : ''}>${active ? '24時間延長する' : '24時間お願いする'}（100コイン）</button>
@@ -162,8 +171,7 @@
     { t: 29.5, label: '29.5℃', note: 'オスメス半々', days: 58, pMale: 0.5 },
     { t: 32, label: '32℃', note: 'オスが多い', days: 40, pMale: 0.9 },
   ];
-  const nameKey = name => String(name).normalize('NFKC').trim().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase();
-  const nameIdentity = name => nameKey(name).replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+  const { nameKey, nameIdentity } = window.LeopaActivities;
   const NAME_THEMES = {
     white: ['ゆき', 'ゆきみ', 'こゆき', 'しろ', 'しろくま', 'みるく', 'ばにら', 'ほいっぷ', 'めれんげ', 'ましゅ', 'とうふ', 'はく', 'ぱーる', 'こっとん', 'わたあめ', 'すふれ', 'まゆ', 'ふわり', 'あわゆき', 'こなゆき', 'もち', 'もちこ', 'もちまる', 'しろまる', 'しろた', 'しろみ', 'ゆきまる', 'ゆきだま', 'ゆきの', 'ふぶき', 'しも', 'しもばしら', 'つらら', 'ひょう', 'こおり', 'こおりん', 'まふゆ', 'すのー', 'ぶらん', 'しふぉん', 'くりーむ', 'みるきー', 'らて', 'ふぉーむ', 'しゅがー', 'さとう', 'こな', 'こめ', 'おこめ', 'おかゆ', 'しろあん', 'はんぺん', 'だいふく', 'こめこ', 'わた'],
     dark: ['くろ', 'くろまめ', 'くろみつ', 'すみ', 'よる', 'よぞら', 'かげ', 'おはぎ', 'ちょこ', 'びたー', 'くろごま', 'あんこ', 'かかお', 'もか', 'くろすけ', 'くろた', 'ねろ', 'おれお', 'くろまる', 'つきかげ', 'くろぼう', 'くろべえ', 'くろこ', 'くろみ', 'まっくろ', 'こくとう', 'こくまろ', 'かりんとう', 'ひじき', 'こんぶ', 'わかめ', 'のりまき', 'のりたま', 'すみまる', 'すみか', 'すみぞめ', 'すずり', 'ぼくじゅ', 'こくよう', 'おぶしだん', 'おにきす', 'たん', 'たんぽ', 'たんたん', 'ちゃこーる', 'びーん', 'えすぷれっそ', 'ぶらうにー', 'がとー', 'とりゅふ', 'ちょこまる', 'ちょこた', 'くろっぷ', 'やみ', 'こくう'],
@@ -347,6 +355,11 @@
     // ベルアルビノ・ジャイアントの遺伝子が増えたので、そろえておく
     for (const x of [...s.geckos, ...s.eggs, ...(s.offers || []), ...(s.layBox || []), ...(s.special && s.special.offer ? [s.special.offer] : [])]) if (x.genes) x.genes = G.normGenes(x.genes);
     for (const g of s.geckos) {
+      // 旧履歴には個体IDがない。同名の別の子の点数を引き継がない。
+      if (g.showBest != null) {
+        const records = SHOW_THEMES.filter(th => Number.isSafeInteger(g.showBest[th.id]));
+        g.showBest = Object.fromEntries(records.map(th => [th.id, g.showBest[th.id]]));
+      }
       if (g.giantLine != null) g.giantLine = giantLineOf(g);
       if (g.sumoWear) g.sumoWear = Array.isArray(g.sumoWear) && isYokozuna(g) ? SUMO_WEAR.map(([id]) => id).filter(id => g.sumoWear.includes(id)) : [];
       if (g.dohyoForm != null) g.dohyoForm = dohyoFormOf(g);
@@ -512,7 +525,7 @@
       calc: 10, dust: true, layBox: [], learned: {}, starterFlag: true,
       clinicApology: { visits: 0, coins: 0, at: Date.now(), announced: true },
       speed36Until: 0, speedBefore36: 3,
-      sitter: null, favorites: [], breedingGoals: [], playpen: { slots: window.LeopaActivities.DEFAULT_PEN.map(t => ({ t, rot: 0 })) },
+      sitter: null, favorites: [], careGroups: [], breedingGoals: [], playpen: { slots: window.LeopaActivities.DEFAULT_PEN.map(t => ({ t, rot: 0 })) },
     };
     // はじめはショップでレオパを選ぶところから
     S.starters = makeStarters();
@@ -2131,6 +2144,7 @@
       const back = returnDecor(g);
       window.LeopaFamily.sync(S);
       S.geckos = S.geckos.filter(x => x !== g);
+      ACTIVITIES.leaveGroups(S, g.id);
       S.coins += reward;
       S.stats.rehomed++;
       S.selected = S.geckos[0].id;
@@ -2233,10 +2247,11 @@
         <div class="actions"><button class="act" data-action="showMenu" data-lv="${index}">もどる</button>
         <button class="act primary" data-action="showBatch">${group.length}匹を出品する</button></div>
         <div class="list" id="showList"></div>`);
+      const labels = showLabels(group.map(row => row.g));
       // 確認したIDをこの画面だけに持たせる。日付や対象が変わったときは確定しない。
       $('#sheetBody [data-action=showBatch]').entry = { lv, th, day, n, ids: group.map(row => row.g.id) };
       fillList($('#showList'), group, ({ g }) => `<div class="row static">
-        ${A.swatch(g)}<span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small></span></div>`, 0, 20);
+        ${A.swatch(g)}<span class="row-main"><b>${esc(labels.get(g))} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small></span></div>`, 0, 20);
     },
     showBatch(t) {
       if (!t.isConnected || !t.entry || t.disabled) return;
@@ -2249,20 +2264,14 @@
       }
       const ranks = [0, 0, 0, 0, 0, 0];
       let total = 0;
+      const labels = showLabels(group);
       const results = group.map(g => {
-        const { rank, coins, me } = judgeShow(g, lv, th, day);
+        const { rank, coins, me, previous } = judgeShow(g, lv, th, day);
         ranks[rank]++; total += coins;
-        return { name: g.name, rank, coins, score: me.total };
+        return { name: labels.get(g), rank, coins, score: me.total, previous, improved: previous != null && me.total > previous };
       });
       save(); renderView(); sfx(ranks[1] ? 'hatch' : 'coin');
-      openSheet(`<p class="eyebrow">${lv.name} ・ ${th.name}</p>
-        <h3 class="sheet-title">${group.length}匹の審査結果</h3>
-        <div class="show-summary"><span class="show-stars">${starText(n)}</span><b>合計 ${total} コイン</b></div>
-        <div class="show-rec">${ranks.slice(1).map((count, i) => `<div><small>${i + 1}位</small><b>${count}匹</b></div>`).join('')}</div>
-        <button class="act primary" data-action="closeSheet">とじる</button>
-        <div class="list" id="showList"></div>`);
-      fillList($('#showList'), results, r => `<div class="row static"><b>${r.rank}位</b>
-        <span class="row-main">${esc(r.name)} ・ ${r.score}点</span><span class="row-side price">${r.coins}</span></div>`, 0, 20);
+      showBatchResults(lv, th, n, ranks, total, results);
     },
     showEnter(t) {
       const lv = lvOf(t.dataset.lv), day = todayKey();
@@ -2272,7 +2281,7 @@
       if (!g || (champ ? stageOf(g) === 'baby' : showBlock(g, day))) return;
       const result = judgeShow(g, lv, th, day);
       if (!result) return;
-      const { rank, coins, all, me } = result;
+      const { rank, coins, all, me, previous } = result;
       save();
       const comment = me.base >= 80 ? 'この部門の特徴がとてもよく出ています' : me.base >= 60 ? '部門の特徴がしっかり出ています' : me.base >= 40 ? '特徴はひかえめ。血統を重ねるともっと伸びそう' : 'この部門とは少し相性がよくないかも';
       const cond = me.cond >= 15 ? 'コンディションは最高です' : me.cond >= 9 ? 'コンディションも良好' : 'お世話をしてから出ると、もっと点が伸びます';
@@ -2284,6 +2293,7 @@
         ${champ && rank <= 3 ? `<img class="champ-prize" src="assets/expo/trophy${rank}.webp" alt="${rank === 1 ? 'トロフィー' : 'リボン'}">` : ''}
         <div class="reveal-art">${portrait(g, stageOf(g), nameOf(g))}</div>
         <ol class="show-rank">${all.map((x, i) => `<li class="${x.me ? 'me' : ''}"><span>${i + 1}位</span><b>${esc(x.name)}</b><small>${x.total}点</small></li>`).join('')}</ol>
+        ${previous != null && me.total > previous ? `<p class="show-new-best">自己ベスト更新　<span>${previous}点 → ${me.total}点</span></p>` : ''}
         <div class="show-break"><span>見た目 <b>${Math.round(me.base * 0.85)}</b></span><span>お世話 <b>${me.cond >= 0 ? '+' : ''}${me.cond}</b></span><span>当日の調子 <b>${me.luck >= 0 ? '+' : ''}${me.luck}</b></span></div>
         <p class="small">審査員より：「${comment}。${cond}」</p>
         ${coins ? `<p><b>${coins} コイン</b>もらいました！</p>` : `<p class="muted small">今回は入賞ならず。また${champ ? '来週' : '明日'}チャレンジしよう</p>`}
@@ -2509,7 +2519,7 @@
       lastPoint = 0;
       LeopaStorage.recovery('clear').catch(() => {});
       removeOldPhotos(new Set());
-      careReturn = null; careFilter = 'all'; careQuery = ''; noteOpen = welcomeBack = false;
+      careReturn = null; careGroup = ''; careFilter = 'all'; careQuery = ''; noteOpen = welcomeBack = false;
       recentHatch = null;
       closeSheet();
       switchView('case');
@@ -2917,6 +2927,12 @@
     if (champ) { const E = expoState(Date.now()), info = expoInfo(Date.now()); if (!E || !info || !info.open || E.champ) return null; E.champ = true; }
     else g.showDay = day;
     const me = showScore(g, th, day);
+    // 得点は大会の格には依存しない。個体ごとに同じ部門の総合点だけを比較する。
+    const previous = g.showBest?.[th.id];
+    if (previous == null || me.total > previous) {
+      g.showBest ||= {};
+      g.showBest[th.id] = me.total;
+    }
     // ライバルは、大会の格に合わせた点数
     const r = prngApp(strHash(day + lv.id + g.id + 'rivals'));
     const rivals = [0, 1, 2, 3].map(() => {
@@ -2932,7 +2948,48 @@
     else if (rank <= 3) memo(g, `${lv.name}の${th.name}で${rank}位になった`);
     const d = new Date();
     S.shows = (S.shows || []).concat([{ name: g.name, rank, score: me.total, lv: lv.name, theme: th.name, coins, date: `${d.getMonth() + 1}/${d.getDate()}` }]).slice(-30);
-    return { rank, coins, all, me };
+    return { rank, coins, all, me, previous };
+  }
+  // 同じ組に同名の子がいる場合は、確認と結果にお世話グループと同じ一覧番号を添える。
+  function showLabels(group) {
+    const seen = new Set(), same = new Set();
+    for (const g of group) {
+      const key = nameIdentity(g.name);
+      if (seen.has(key)) same.add(key);
+      seen.add(key);
+    }
+    const labels = new Map();
+    S.geckos.forEach((g, i) => labels.set(g, same.has(nameIdentity(g.name)) ? `${g.name} #${i + 1}` : g.name));
+    return labels;
+  }
+  function showBatchResults(lv, th, stars, ranks, total, results) {
+    // 全員の審査と保存を終えたあと、表示用の配列だけを並べ替える。
+    const priority = r => r.rank <= 3 ? 0 : r.improved ? 1 : 2;
+    results.sort((a, b) => priority(a) - priority(b) || a.rank - b.rank || b.score - a.score);
+    const groups = [
+      ['全員', results],
+      ['入賞', results.filter(r => r.rank <= 3)],
+      ['自己ベスト', results.filter(r => r.improved)],
+    ];
+    openSheet(`<p class="eyebrow">${lv.name} ・ ${th.name}</p>
+      <h3 class="sheet-title">${results.length}匹の審査結果</h3>
+      <div class="show-summary"><span class="show-stars">${starText(stars)}</span><b>合計 ${total} コイン</b></div>
+      <div class="show-rec">${ranks.slice(1).map((count, i) => `<div><small>${i + 1}位</small><b>${count}匹</b></div>`).join('')}</div>
+      <div class="show-picks" role="group" aria-label="審査結果の絞り込み">${groups.map(([label, rows], i) =>
+        `<button aria-pressed="${i === 0}" ${rows.length ? '' : 'disabled'}>${label}<b>${rows.length}匹</b></button>`).join('')}</div>
+      <p class="muted small">自己ベストは、この子が同じ部門で前の最高点をこえたときに付きます。</p>
+      <div class="list" id="showList"></div>
+      <div class="show-done"><button class="act primary wide" data-action="closeSheet">とじる</button></div>`, { focus: false });
+    const buttons = [...document.querySelectorAll('.show-picks button')];
+    function display(i) {
+      buttons.forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+      fillList($('#showList'), groups[i][1], r => `<div class="row static show-placing">
+        <b class="place rank-${r.rank}">${r.rank}位</b>
+        <span class="row-main"><b>${esc(r.name)}</b>${r.improved ? `<small class="show-new-best">自己ベスト　<span>${r.previous}点 → ${r.score}点</span></small>` : `<small>${r.score}点</small>`}</span>
+        <span class="row-side price">${r.coins}</span></div>`, 0, 20);
+    }
+    buttons.forEach((b, i) => b.onclick = () => display(i));
+    display(0);
   }
   function showPage() {
     const day = todayKey();
@@ -3348,7 +3405,7 @@
   // ---- みんなのお世話（開いたときだけ一覧を表示）
   const ACTIVITIES = window.LeopaActivities;
   // 飼育ノートと一覧は同じ条件を使う。一覧の位置と留守明けの案内だけを画面内で覚える。
-  let careFilter = 'all', careQuery = '', careReturn = null, noteOpen = false, welcomeBack = false;
+  let careGroup = '', careFilter = 'all', careQuery = '', careReturn = null, noteOpen = false, welcomeBack = false;
   const CARE_TYPES = [
     ['health', '体調を確認', 'heart', g => !!g.sick],
     ['shed', '脱皮', 'leaf', g => !!(g.shedUntil || g.stuckShed)],
@@ -3401,7 +3458,7 @@
         $('button:not(:disabled)', target)?.focus({ preventScroll: true });
       }
     } else if (CARE_TYPES.some(([k]) => k === key)) {
-      careQuery = ''; careFilter = key; resetCarePosition();
+      careGroup = ''; careQuery = ''; careFilter = key; resetCarePosition();
       careMenu();
     }
   };
@@ -3414,20 +3471,32 @@
   }
   // 名前とモルフは検索中にだけ使い回す。体調は一覧を描くたびに判定する。
   let careNames = null;
+  // 入力欄・選択欄にはひらがな変換がかからない。案内だけを変換し、入力値はそのまま保存する。
+  const careText = text => S.kids ? LKids.conv(text) : text;
+  function careMatches(g, query) {
+    if (!query) return true;
+    if (!careNames.has(g)) careNames.set(g, nameKey(g.name + ' ' + nameOf(g)));
+    return careNames.get(g).includes(query);
+  }
+  function currentGroup() { return S.careGroups.find(group => group.name === careGroup); }
   function careRows(page = 0) {
     const favorites = new Set(S.favorites), now = Date.now(), query = nameKey(careQuery);
+    const group = currentGroup(), members = group && new Set(group.ids);
     const test = CARE_TYPES.find(([key]) => key === careFilter)?.[3];
     const rows = S.geckos.filter(g => {
+      if (members && !members.has(g.id)) return false;
       if (careFilter === 'favorite' && !favorites.has(g.id)) return false;
       if (test && !test(g, now)) return false;
       if (careFilter === 'need' && !CARE_TYPES.some(type => type[3](g, now))) return false;
-      if (!query) return true;
-      if (!careNames.has(g)) careNames.set(g, nameKey(g.name + ' ' + nameOf(g)));
-      return careNames.get(g).includes(query);
+      return careMatches(g, query);
     });
-    $('#careCount').textContent = `${rows.length} / ${S.geckos.length}匹`;
+    $('#careCount').textContent = `${rows.length} / ${members ? members.size : S.geckos.length}匹`;
     const list = $('#careRows');
-    if (!rows.length) { list.dataset.page = 0; setHTML(list, '<p class="notice">当てはまる子はいません。</p>'); return; }
+    if (!rows.length) {
+      list.dataset.page = 0;
+      setHTML(list, members?.size === 0 ? '<p class="notice">「編集」でこのグループに子を追加できます。</p>' : '<p class="notice">当てはまる子はいません。</p>');
+      return;
+    }
     fillList(list, rows, g => {
       const tags = careTags(g, now);
       return `<div class="care-person">
@@ -3438,7 +3507,27 @@
   function careMenu() {
     ACTIVITIES.normalize(S);
     careNames = new WeakMap();
-    openSheet(`<h3 class="sheet-title">みんなのお世話</h3><p class="small">名前を押すと、その子のケースへ。☆でお気に入りにできます。</p><label class="field-label" for="careSearch">名前・モルフで探す</label><input id="careSearch" type="search" value="${esc(careQuery)}" placeholder="名前・モルフ" autocomplete="off"><div class="activity-filters" role="group" aria-label="お世話の種類">${CARE_FILTERS.map(([key, n]) => `<button class="chip" data-action="careFilter" data-filter="${key}" aria-pressed="${key === careFilter}">${n}</button>`).join('')}</div><p class="muted small" id="careCount" aria-live="polite"></p><div id="careRows"></div><button class="act wide" data-action="closeSheet">とじる</button>`, { focus: false });
+    if (!currentGroup()) careGroup = '';
+    const groups = S.careGroups;
+    openSheet(`<div class="care-heading"><h3 class="sheet-title">みんなのお世話</h3>
+      <button class="act sm" data-action="groupNew">＋ グループ</button></div>
+      ${groups.length ? `<div class="care-groups"><div id="careGroups" role="group" aria-label="グループ">
+        <button data-action="groupPick" aria-pressed="${!careGroup}">すべて</button>
+        <div class="group-tabs">
+        ${groups.map((group, i) => `<button data-action="groupPick" data-index="${i}" aria-pressed="${careGroup === group.name}">
+          <span>${esc(group.name)}</span><small>${group.ids.length}</small></button>`).join('')}
+        </div>
+        </div>${careGroup ? '<button class="act sm" data-action="groupEdit">編集</button>' : ''}</div>`
+        : '<p class="muted small">☆でお気に入りに。よく見る子をグループにまとめられます。</p>'}
+      <input id="careSearch" type="search" value="${esc(careQuery)}" aria-label="${careText('名前・モルフで探す')}" placeholder="${careText('名前・モルフで探す')}" autocomplete="off">
+      <div class="activity-filters" role="group" aria-label="お世話の種類">${CARE_FILTERS.map(([key, n]) => `<button class="chip" data-action="careFilter" data-filter="${key}" aria-pressed="${key === careFilter}">${n}</button>`).join('')}</div>
+      <p class="muted small" id="careCount" aria-live="polite"></p><div id="careRows"></div>
+      <button class="act wide" data-action="closeSheet">とじる</button>`, { focus: false });
+    const active = $('.group-tabs [aria-pressed=true]');
+    if (active) requestAnimationFrame(() => {
+      // ひらがな変換でボタンの幅が変わったあと、選択中の組の左端をそろえる。
+      if (active.isConnected) active.parentNode.scrollLeft = active.offsetLeft - 4;
+    });
     careRows(careReturn?.page);
     if (careReturn) {
       const pos = careReturn;
@@ -3447,6 +3536,115 @@
       row?.focus({ preventScroll: true });
     }
   }
+  // 編集中のチェックはこのシートだけに置く。検索やページ移動で選択を失わない。
+  function editGroup(group) {
+    if (!group && S.careGroups.length >= ACTIVITIES.GROUP_LIMIT) {
+      toast(`グループは${ACTIVITIES.GROUP_LIMIT}個までです`); return;
+    }
+    const presets = ['育成中', '繁殖候補', '品評会'].map(careText)
+      .filter(n => !S.careGroups.some(g => nameIdentity(careText(g.name)) === nameIdentity(n)));
+    const filters = [['all', 'すべて'], ['picked', '選んだ子'], ['favorite', 'お気に入り'], ...Object.entries(STAGE_LABEL)];
+    const chosen = new Set(group?.ids), fav = new Set(S.favorites);
+    const draft = { group, chosen };
+    openSheet(`<div class="care-heading"><h3 class="sheet-title">${group ? 'グループを編集' : 'グループを作る'}</h3>
+        ${group ? '<button class="group-remove" data-action="groupRemove">削除</button>' : ''}</div>
+      <div><label class="field-label" for="groupName">グループ名</label>
+        <input id="groupName" class="group-input" value="${esc(group?.name || '')}" autocomplete="off" placeholder="${ACTIVITIES.GROUP_NAME}${careText('文字まで')}">
+        <p class="small warn" id="groupError" role="status"></p>
+        ${!group && presets.length ? `<div class="group-presets">${presets.map(n => `<button class="chip" type="button">${n}</button>`).join('')}</div>` : ''}</div>
+      <div class="group-find">
+        <input type="search" id="groupSearch" class="group-input" aria-label="${careText('名前・モルフで探す')}" placeholder="${careText('名前・モルフ')}" autocomplete="off">
+        <select id="groupFilter" aria-label="${careText('絞り込み')}">${filters.map(([k, n]) => `<option value="${k}">${careText(n)}</option>`).join('')}</select>
+      </div>
+      <div class="group-pick"><span id="groupCount"></span><button id="groupAll"></button></div>
+      <div id="groupList"></div>
+      <div class="actions group-commit"><button class="act" data-action="careMenu">やめる</button>
+        <button class="act primary" data-action="groupSave"></button></div>
+      <div id="groupConfirm" hidden><p class="notice"><b>「${esc(group?.name || '')}」</b><br>グループだけを削除します。レオパとお気に入りはそのままです。</p>
+        <div class="actions"><button class="act" id="keepGroup">もどる</button><button class="act danger" data-action="groupDelete">削除する</button></div></div>`, { focus: false });
+    const input = $('#groupName'), search = $('#groupSearch'), filter = $('#groupFilter'), list = $('#groupList');
+    const all = $('#groupAll'), saveBtn = $('[data-action=groupSave]');
+    saveBtn.draft = draft;
+    let matches = [];
+    function summary() {
+      const error = groupNameError(input.value, group);
+      $('#groupError').textContent = input.value ? error : '';
+      saveBtn.disabled = !!error;
+      saveBtn.textContent = `${chosen.size}匹で保存`;
+      $('#groupCount').textContent = `${matches.length}匹が対象`;
+      all.disabled = !matches.length;
+      all.textContent = matches.length && matches.every(g => chosen.has(g.id)) ? 'まとめてはずす' : 'まとめて選ぶ';
+    }
+    const positions = new Map(S.geckos.map((g, i) => [g.id, i + 1]));
+    function draw(page = 0) {
+      const query = nameKey(search.value), key = filter.value;
+      matches = S.geckos.filter(g => (key === 'all' || (key === 'picked' ? chosen.has(g.id)
+        : key === 'favorite' ? fav.has(g.id) : stageOf(g) === key)) && careMatches(g, query));
+      summary();
+      if (!matches.length) { setHTML(list, '<p class="notice">当てはまる子はいません。</p>'); return; }
+      fillList(list, matches, g => `<label class="group-member">
+        <input type="checkbox" value="${esc(g.id)}" ${chosen.has(g.id) ? 'checked' : ''}>${A.swatch(g)}
+        <span><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))} ・ ${STAGE_LABEL[stageOf(g)]}</small></span>
+        <small>#${positions.get(g.id)}</small></label>`, page, 40);
+    }
+    input.oninput = summary;
+    for (const btn of document.querySelectorAll('.group-presets button')) btn.onclick = () => { input.value = btn.textContent; summary(); };
+    search.oninput = filter.onchange = () => draw();
+    list.onchange = e => {
+      if (e.target.type !== 'checkbox') return;
+      const id = e.target.value;
+      if (e.target.checked) chosen.add(id); else chosen.delete(id);
+      // チェック状態はDOM上で変わるため、次の一括変更時にHTMLの一致で再描画を省かない。
+      list._html = null;
+      if (filter.value === 'picked') draw(list.dataset.page); else summary();
+    };
+    all.onclick = () => {
+      const remove = matches.every(g => chosen.has(g.id));
+      for (const g of matches) { if (remove) chosen.delete(g.id); else chosen.add(g.id); }
+      draw(list.dataset.page);
+    };
+    $('#keepGroup').onclick = () => {
+      $('#groupConfirm').hidden = true; $('.group-commit').hidden = false;
+      $('[data-action=groupRemove]').focus();
+    };
+    draw();
+  }
+  function groupNameError(name, group) {
+    const key = nameIdentity(name);
+    if (!key) return '名前を入れてください';
+    if (Array.from(name.trim()).length > ACTIVITIES.GROUP_NAME) return `${ACTIVITIES.GROUP_NAME}文字までです`;
+    if (S.careGroups.some(g => g !== group && nameIdentity(g.name) === key)) return '同じ名前のグループがあります';
+    return '';
+  }
+  function selectGroup(name) {
+    careGroup = name;
+    resetCarePosition();
+    careMenu();
+  }
+  Object.assign(ACTIONS, {
+    groupPick(t) { selectGroup(S.careGroups[t.dataset.index]?.name || ''); },
+    groupNew() { editGroup(null); },
+    groupEdit() { const group = currentGroup(); if (group) editGroup(group); },
+    groupSave(t) {
+      if (!t.isConnected || !t.draft) return;
+      const { group, chosen } = t.draft, name = $('#groupName').value.trim();
+      if (groupNameError(name, group) || (group ? !S.careGroups.includes(group) : S.careGroups.length >= ACTIVITIES.GROUP_LIMIT)) return;
+      const ids = S.geckos.filter(g => chosen.has(g.id)).map(g => g.id);
+      if (group) Object.assign(group, { name, ids }); else S.careGroups.push({ name, ids });
+      careQuery = ''; careFilter = 'all';
+      selectGroup(name); save();
+    },
+    groupRemove() {
+      $('.group-commit').hidden = true; $('#groupConfirm').hidden = false;
+      $('#keepGroup').focus();
+    },
+    groupDelete(t) {
+      if (!t.isConnected || $('#groupConfirm').hidden) return;
+      const group = $('[data-action=groupSave]').draft.group;
+      S.careGroups = S.careGroups.filter(g => g !== group);
+      selectGroup(''); save();
+    },
+  });
   function resetCarePosition() {
     careReturn = null;
     if ($('.care-back')) renderCase();
@@ -3816,6 +4014,7 @@
       memo(g, `${o.buyer}のもとへ旅立った`);
       const back = returnDecor(g);
       S.geckos = S.geckos.filter(x => x !== g);
+      ACTIVITIES.leaveGroups(S, g.id);
       if (S.selected === g.id) S.selected = S.geckos[0].id;
       S.coins += o.reward;
       S.stats.orders = (S.stats.orders || 0) + 1;
@@ -5500,6 +5699,7 @@
     if (back) setTimeout(() => toast(`${g.name}のケースの家具${back}個は、手持ちにもどしました`), 2600);
     window.LeopaFamily.sync(S);
     S.geckos = S.geckos.filter(x => x !== g);
+    ACTIVITIES.leaveGroups(S, g.id);
     S.coins += reward;
     S.stats.rehomed++;
     if (S.selected === g.id) S.selected = S.geckos[0] ? S.geckos[0].id : null;
@@ -5576,11 +5776,20 @@
   // 指定した匹数の合計に従来の割引をかけてから、一度だけ四捨五入する。
   const bulkPrice = (food, count = food.pack * BULK) => Math.max(1, Math.round(food.price * count * BULK_OFF / food.pack));
   const bulkDiscount = Math.round((1 - BULK_OFF) * 100);
-  function cricketOrder(kind) {
+  // シッター画面から来ても同じ見積もりと注文画面を使う。数量の転記だけでは購入しない。
+  function enterExpo(kind) {
+    closeSheet();
+    if (isCricket(kind)) S.expoTab = 'goods';
+    switchView('expo');
+    if (view === 'expo' && isCricket(kind)) cricketOrder(kind, true);
+  }
+  function cricketOrder(kind, fromSitter = false) {
     const food = FOODS[kind], initial = food.pack * BULK;
     openSheet(`<p class="eyebrow">レプタイルズショー ・ ごはんのまとめ買い</p>
       <div class="bulk-heading"><span class="row-art">${A.food(kind)}</span>
         <h3 class="sheet-title">${food.name}</h3><span class="pill good">${bulkDiscount}%おトク</span></div>
+      <div class="bulk-forecast"><div><small>シッターの目安 ・ 今から24時間</small>
+        <b id="shortageText"></b></div><button class="act sm" data-action="cricketForecast">不足分を入れる</button></div>
       <label for="cricketCount">何匹買いますか？</label>
       <div class="bulk-count">
         <button class="act" aria-label="1匹へらす" id="cricketLess">−</button>
@@ -5593,13 +5802,32 @@
       <div class="actions"><button class="act" data-action="closeSheet">やめる</button>
         <button class="act primary" data-action="expoCricketBuy" data-kind="${kind}" data-day="${S.expo.day}">買う</button></div>`);
     const input = $('#cricketCount');
-    const setCount = n => { input.value = n; updateCricketOrder(); };
-    input.oninput = updateCricketOrder;
+    const manual = () => { input.fromForecast = false; updateCricketOrder(); };
+    const setCount = n => { input.value = n; manual(); };
+    input.oninput = manual;
     input.onfocus = () => input.select();
     $('#cricketLess').onclick = () => setCount(cricketCount() - 1);
     $('#cricketMore').onclick = () => setCount(cricketCount() + 1);
     for (const btn of document.querySelectorAll('.bulk-presets button')) btn.onclick = () => setCount(btn.dataset.count);
+    refreshShortage(kind, fromSitter);
     updateCricketOrder();
+  }
+  function refreshShortage(kind, fill) {
+    const n = sitterFoodEstimate(24).short[kind] || 0;
+    const input = $('#cricketCount');
+    $('#shortageText').textContent = n ? `あと約${n}匹` : '在庫で足りそうです';
+    $('[data-action=cricketForecast]').disabled = !n;
+    if (fill) {
+      input.value = n || '';
+      input.fromForecast = !!n;
+    }
+    return n;
+  }
+  function validCricketOrder(buy) {
+    const info = expoInfo(Date.now());
+    if (buy && info?.open && S.expo?.ticket && info.key === buy.dataset.day && S.expo.day === info.key) return true;
+    closeSheet(); toast('ショーは終わりました'); renderView();
+    return false;
   }
   function cricketCount() {
     const value = $('#cricketCount').value.trim().replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
@@ -5649,7 +5877,10 @@
       if ($('#cricketCount')) { closeSheet(); toast('ショーは終わりました'); }
       switchView('case'); return;
     }
-    if ($('#cricketCount')) updateCricketOrder();
+    if ($('#cricketCount')) {
+      refreshShortage($('[data-action=expoCricketBuy]').dataset.kind, false);
+      updateCricketOrder();
+    }
     const tab = S.expoTab || 'sale';
     const tabs = `<div class="shop-tabs expo-tabs" role="tablist">${EXPO_TABS.map(([k, n]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-action="expoTab" data-tab="${k}">${n}</button>`).join('')}</div>`;
     let body = '';
@@ -5731,22 +5962,36 @@
     if (tab === 'goods') fillThumbs();
   }
   Object.assign(ACTIONS, {
-    expoEnter() {
+    expoEnter(t) {
       const now = Date.now(), info = expoInfo(now), E = expoState(now);
-      if (!info || !info.open || !E) { toast(`レプタイルズショーは日曜日の${EXPO_OPEN}:00〜${EXPO_CLOSE}:00です`); return; }
-      if (E.ticket) { switchView('expo'); return; }
+      const kind = t.dataset.kind;
+      if (!info?.open || !E || (kind && info.key !== t.dataset.day)) {
+        toast(`レプタイルズショーは日曜日の${EXPO_OPEN}:00〜${EXPO_CLOSE}:00です`); return;
+      }
+      if (E.ticket) { enterExpo(kind); return; }
       openSheet(`<p class="eyebrow">レプタイルズショー</p>
         <div class="expo-ticket"><img src="assets/expo/ticket.webp" alt=""><div><b>入場チケット</b><span>${EXPO_TICKET} コイン</span><small>${EXPO_OPEN}:00〜${EXPO_CLOSE}:00</small></div></div>
         <p>今日いちにち、何度でも出入りできます。</p>
-        <div class="actions"><button class="act" data-action="closeSheet">やめる</button><button class="act primary" data-action="expoTicket" ${S.coins < EXPO_TICKET ? 'disabled' : ''}>チケットを買って入場</button></div>`);
+        ${kind ? `<p class="small">入場後に${FOODS[kind].name}の数量と金額を確認できます。ここで買うのはチケットだけです。</p>` : ''}
+        <div class="actions"><button class="act" data-action="${kind ? 'sitterMenu' : 'closeSheet'}">やめる</button>
+        <button class="act primary" data-action="expoTicket" data-kind="${kind || ''}" data-day="${info.key}" ${S.coins < EXPO_TICKET ? 'disabled' : ''}>チケットを買う</button></div>`);
     },
-    expoTicket() {
-      const E = expoState(Date.now());
-      if (!E || S.coins < EXPO_TICKET) { toast('コインが足りません'); return; }
+    expoTicket(t) {
+      if (!t.isConnected || t.disabled) return;
+      const now = Date.now(), info = expoInfo(now), E = expoState(now);
+      if (!info?.open || info.key !== t.dataset.day || !E) { closeSheet(); toast('ショーは終わりました'); return; }
+      if (E.ticket) { enterExpo(t.dataset.kind); return; }
+      if (S.coins < EXPO_TICKET) { toast('コインが足りません'); return; }
+      if (isCricket(t.dataset.kind)) {
+        settleSitter();
+        if (!sitterFoodEstimate(24).short[t.dataset.kind]) {
+          sitterMenu(); toast('在庫で足りそうです'); return;
+        }
+      }
       S.coins -= EXPO_TICKET; E.ticket = true;
-      closeSheet(); sfx('buy'); save();
-      switchView('expo');
-      toast('ようこそ、レプタイルズショーへ！');
+      sfx('buy'); save();
+      enterExpo(t.dataset.kind);
+      if (!t.dataset.kind) toast('ようこそ、レプタイルズショーへ！');
     },
     expoLeave() { switchView('case'); },
     expoTab(t) { S.expoTab = t.dataset.tab; renderView(); window.scrollTo(0, 0); },
@@ -5822,14 +6067,25 @@
       }
       save(); renderView();
     },
+    cricketForecast() {
+      const buy = $('[data-action=expoCricketBuy]');
+      if (!validCricketOrder(buy)) return;
+      settleSitter();
+      refreshShortage(buy.dataset.kind, true);
+      updateCricketOrder();
+    },
     expoCricketBuy(t) {
       if (!t.isConnected || t.disabled || !isCricket(t.dataset.kind)) return;
-      const info = expoInfo(Date.now());
-      if (!info?.open || !S.expo?.ticket || info.key !== t.dataset.day || S.expo.day !== info.key) {
-        closeSheet(); toast('ショーは終わりました'); renderView(); return;
-      }
+      if (!validCricketOrder(t)) return;
+      settleSitter();
       const count = updateCricketOrder();
       if (!count) return;
+      const input = $('#cricketCount');
+      if (input.fromForecast && refreshShortage(t.dataset.kind, false) !== count) {
+        input.value = ''; input.fromForecast = false; updateCricketOrder();
+        $('#cricketQuote').textContent = '不足分が変わりました。数量をもう一度確認してください。';
+        return;
+      }
       closeSheet();
       buyExpoFood(t.dataset.kind, count);
     },

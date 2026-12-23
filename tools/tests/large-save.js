@@ -35,6 +35,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
         s.albums[g.id] = { name: g.name, entries: [{ t: now, text: 'たまごから生まれた' }] };
         s.geckos.push(g);
       }
+      s.careGroups = Array.from({ length: 20 }, (_, i) => ({ name: '一覧' + i, ids: s.geckos.map(g => g.id) }));
+      s.geckos.forEach(g => { g.showBest = { orange: 48, hypo: 39, pattern: 65, lav: 52, mono: 73, rare: 42 }; });
       // 写真の実データも別キーに保存し、控えから取り戻す。
       const canvas = document.createElement('canvas');
       canvas.width = 640; canvas.height = 480;
@@ -119,6 +121,11 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       return [s.coins, s.geckos.length, s.geckos[0].name, s.geckos.at(-1).wlog.length, s.familyRecords.big2500.parents.mom === s.geckos[1].id,
         s.selected, s.albums.big2500.entries[0].text, s.geckos.filter(g => g.showDay).length];
     }), [metrics.coins, 2500, 'レオ', 90, true, 'big2500', 'たまごから生まれた', metrics.n]);
+    assert.deepEqual(await p.evaluate(() => {
+      const s = __leopaState();
+      return [s.careGroups.length, s.careGroups.every(group => group.ids.length === 2500 && group.ids.at(-1) === 'big2500'),
+        s.geckos.every(g => Object.keys(g.showBest).length === 6 && g.showBest.orange >= 48)];
+    }), [20, true, true]);
     assert.equal(await p.evaluate(() => {
       const photos = __leopaState().albums.big2500.entries.filter(e => e.pid);
       if (photos.length !== 12 || !photos.every(e => localStorage.getItem('leopa-photo-' + e.pid))) throw Error('写真の件数');

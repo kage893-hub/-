@@ -15,9 +15,30 @@
         typeof f.mom !== 'string' || typeof f.dad !== 'string' || !f.mom || !f.dad) return {};
     return { prediction: { mom: f.mom, dad: f.dad, p: f.p, approximate: !!f.approximate } };
   }
+  // グループは重複所属できる。保存するのは名前と在籍中の個体IDだけ。
+  const GROUP_LIMIT = 20, GROUP_NAME = 12;
+  const nameKey = name => String(name).normalize('NFKC').trim().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase();
+  const nameIdentity = name => nameKey(name).replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+  function normalizeGroups(groups, ids) {
+    const names = new Set(), result = [];
+    for (const group of Array.isArray(groups) ? groups : []) {
+      if (typeof group?.name !== 'string' || !Array.isArray(group.ids)) continue;
+      const name = Array.from(group.name.trim()).slice(0, GROUP_NAME).join(''), key = nameIdentity(name);
+      if (!key || names.has(key)) continue;
+      names.add(key);
+      result.push({ name, ids: [...new Set(group.ids.filter(id => ids.has(id)))] });
+      if (result.length === GROUP_LIMIT) break;
+    }
+    return result;
+  }
+  function leaveGroups(s, id) {
+    s.favorites = s.favorites.filter(x => x !== id);
+    for (const group of s.careGroups) group.ids = group.ids.filter(x => x !== id);
+  }
   function normalize(s) {
     const ids = new Set(s.geckos.map(g => g.id));
     s.favorites = [...new Set(Array.isArray(s.favorites) ? s.favorites.filter(id => ids.has(id)) : [])];
+    s.careGroups = normalizeGroups(s.careGroups, ids);
     const targets = new Set();
     s.breedingGoals = (Array.isArray(s.breedingGoals) ? s.breedingGoals : []).filter(g => {
       if (!g || targets.has(g.target) || !root.LeopaGenetics.targetEntry(g.target)) return false;
@@ -31,5 +52,5 @@
       return { t: d && (d.t === '' || PEN_ITEMS.includes(d.t)) ? d.t : DEFAULT_PEN[i], rot: Number.isFinite(d?.rot) ? d.rot : 0 };
     }) };
   }
-  root.LeopaActivities = { SPOTS, DEFAULT_PEN, PEN_ITEMS, normalize };
+  root.LeopaActivities = { SPOTS, DEFAULT_PEN, PEN_ITEMS, normalize, GROUP_LIMIT, GROUP_NAME, nameKey, nameIdentity, leaveGroups };
 })(window);

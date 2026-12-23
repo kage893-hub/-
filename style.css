@@ -1220,3 +1220,85 @@ body.sheet-open { overflow: hidden; }
   .cmp-entry svg { display: none; }
   #comparison { gap: 9px; }
 }
+
+/* みんなのお世話とグループ */
+.care-heading, .care-groups, #careGroups, .group-tabs, .group-pick, .group-presets, .group-member, .bulk-forecast, .sitter-orders button {
+  display: flex; align-items: center; gap: 8px;
+}
+.care-heading, .group-pick, .bulk-forecast, .sitter-orders button { justify-content: space-between; }
+.care-heading .act, .care-groups .act, .group-remove { flex: none; min-height: 44px; }
+.care-groups { min-width: 0; }
+#careGroups, .group-tabs { flex: 1; min-width: 0; }
+.group-tabs { position: relative; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
+.group-tabs button { max-width: 100%; }
+#careGroups button, .group-pick button, .group-remove, .show-picks button {
+  border: 1px solid var(--line); border-radius: 13px; background: var(--surface-2); padding: 8px 12px;
+  font-weight: 700; font-size: 14px; color: var(--ink); min-height: 44px; cursor: pointer;
+}
+#careGroups button { display: flex; gap: 7px; align-items: center; flex: none; }
+#careGroups span { min-width: 0; max-width: 11em; overflow-wrap: anywhere; }
+#careGroups small { padding: 1px 6px; border-radius: 8px; background: var(--surface); color: var(--ink); }
+#careGroups button[aria-pressed=true], .show-picks button[aria-pressed=true] { color: white; background: #356344; border-color: #356344; }
+#careSearch + .activity-filters { margin: 0; gap: 6px; }
+#careSearch + .activity-filters .chip { padding: 5px 10px; min-height: 38px; }
+#careSearch + .activity-filters .chip[aria-pressed=true] { color: var(--accent-ink); }
+.group-input, .group-find select {
+  background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 10px;
+  min-width: 0; width: 100%; min-height: 46px; font: inherit; font-size: 16px;
+}
+.group-find { display: grid; grid-template-columns: minmax(0,1fr) minmax(96px,38%); gap: 8px; }
+.group-presets { flex-wrap: wrap; gap: 6px; padding-top: 8px; }
+.group-presets .chip { font-size: 13px; padding: 6px 10px; min-height: 38px; }
+.group-remove, #groupError { color: var(--warn); }
+.group-remove { background: none; }
+.group-pick { color: var(--muted); font-size: 14px; }
+.group-member { min-height: 62px; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.group-member:has(:checked) { background: var(--accent-soft); }
+.group-member input { accent-color: #356344; flex: none; width: 21px; height: 21px; margin: 0; }
+.group-member .swatch { flex: none; }
+.group-member > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group-member small { display: block; font-size: 12px; color: var(--muted); }
+.group-commit, #groupConfirm, .show-done {
+  position: sticky; z-index: 1; bottom: 0;
+  padding-block: 6px; background: var(--surface);
+  box-shadow: 0 calc(16px + env(safe-area-inset-bottom, 0px)) 0 8px var(--surface), 0 -4px 0 4px var(--surface);
+}
+#groupConfirm .actions { margin-top: 12px; }
+
+/* 日曜の補充と審査結果 */
+.sitter-orders, .bulk-forecast { background: var(--surface-2); border-radius: 15px; padding: 12px; }
+.sitter-orders { display: grid; gap: 8px; }
+.sitter-orders .act.sm { flex-wrap: wrap; min-height: 44px; gap: 4px; }
+.sitter-orders b span, .sitter-orders span span, .show-new-best span { display: inline-block; }
+.sitter-orders button > span:first-child { text-align: left; }
+.sitter-orders button > span:last-child { margin-left: auto; }
+html.kids .group-find { grid-template-columns: minmax(0,1fr) minmax(122px,43%); }
+
+.bulk-forecast small, .bulk-forecast b { display: block; }
+.bulk-forecast small { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+.bulk-forecast .act { max-width: 47%; min-height: 46px; flex: none; }
+.bulk-count > div, #cricketCount { background: var(--surface); }
+.show-picks { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 6px; }
+.show-picks button { padding: 7px 2px; font-size: 13px; }
+.show-picks b { display: block; font-size: 16px; }
+.show-picks button:disabled { opacity: .62; }
+.show-placing .row-main { overflow-wrap: anywhere; gap: 3px; }
+.show-placing .place {
+  flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+  font-size: 14px; background: var(--surface-2); color: var(--muted);
+}
+.show-placing .rank-1 { background: #ffe293; color: #653e05; }
+.show-placing .rank-2 { background: #dce6ea; color: #354955; }
+.show-placing .rank-3 { background: #f4d6bf; color: #693918; }
+.show-new-best, .row-main .show-new-best {
+  color: var(--ink); background: var(--accent-soft); font-weight: 700; width: fit-content;
+  border-radius: 7px; padding: 2px 6px;
+}
+.show-result .show-new-best { margin-inline: auto; }
+.show-summary { flex-wrap: wrap; gap: 6px; }
+@media(max-width:360px) {
+  .care-heading .sheet-title { font-size: 17px; }
+  .care-heading .act, .sitter-orders .act, .bulk-forecast .act { padding-inline: 9px; font-size: 13px; }
+  .group-member, .show-placing { gap: 7px; }
+  .show-placing { padding-inline: 8px; }
+}
