@@ -172,51 +172,6 @@
     { t: 32, label: '32℃', note: 'オスが多い', days: 40, pMale: 0.9 },
   ];
   const { nameKey, nameIdentity } = window.LeopaActivities;
-  const NAME_THEMES = {
-    white: ['ゆき', 'ゆきみ', 'こゆき', 'しろ', 'しろくま', 'みるく', 'ばにら', 'ほいっぷ', 'めれんげ', 'ましゅ', 'とうふ', 'はく', 'ぱーる', 'こっとん', 'わたあめ', 'すふれ', 'まゆ', 'ふわり', 'あわゆき', 'こなゆき', 'もち', 'もちこ', 'もちまる', 'しろまる', 'しろた', 'しろみ', 'ゆきまる', 'ゆきだま', 'ゆきの', 'ふぶき', 'しも', 'しもばしら', 'つらら', 'ひょう', 'こおり', 'こおりん', 'まふゆ', 'すのー', 'ぶらん', 'しふぉん', 'くりーむ', 'みるきー', 'らて', 'ふぉーむ', 'しゅがー', 'さとう', 'こな', 'こめ', 'おこめ', 'おかゆ', 'しろあん', 'はんぺん', 'だいふく', 'こめこ', 'わた'],
-    dark: ['くろ', 'くろまめ', 'くろみつ', 'すみ', 'よる', 'よぞら', 'かげ', 'おはぎ', 'ちょこ', 'びたー', 'くろごま', 'あんこ', 'かかお', 'もか', 'くろすけ', 'くろた', 'ねろ', 'おれお', 'くろまる', 'つきかげ', 'くろぼう', 'くろべえ', 'くろこ', 'くろみ', 'まっくろ', 'こくとう', 'こくまろ', 'かりんとう', 'ひじき', 'こんぶ', 'わかめ', 'のりまき', 'のりたま', 'すみまる', 'すみか', 'すみぞめ', 'すずり', 'ぼくじゅ', 'こくよう', 'おぶしだん', 'おにきす', 'たん', 'たんぽ', 'たんたん', 'ちゃこーる', 'びーん', 'えすぷれっそ', 'ぶらうにー', 'がとー', 'とりゅふ', 'ちょこまる', 'ちょこた', 'くろっぷ', 'やみ', 'こくう'],
-    orange: ['おれんじ', 'ぽんかん', 'いよかん', 'でこぽん', 'まんごー', 'ぱぱいや', 'あぷりこっと', 'きんかん', 'だいだい', 'もみじ', 'さふらん', 'はっさく', 'ひなた', 'たいよう', 'はちみつ', 'めーぷる', 'きゃらめる', 'かぼちゃ', 'にんじん', 'びわ', 'みかんまる', 'みかんこ', 'こみかん', 'なつみかん', 'いちご', 'あかね', 'あかり', 'ひかり', 'ひだまり', 'ひまわり', 'こはる', 'こなつ', 'あさひ', 'ゆうひ', 'ゆうやけ', 'あけぼの', 'こがね', 'きんいろ', 'きんちゃ', 'こーん', 'ばたー', 'ばたこ', 'はにー', 'あんばー', 'おひさま', 'ぱぷりか', 'ちり', 'あんずもち', 'ぱえりあ', 'ぱんぷきん', 'やきいも', 'すいーと', 'ぽめろ', 'ぐあば', 'きいろ'],
-    soft: ['すみれ', 'ふじ', 'らいら', 'りら', 'らべ', 'りりー', 'ぴの', 'もも', 'さくら', 'ぴんく', 'ふらん', 'たろ', 'るぴなす', 'あじさい', 'むらさき', 'みやび', 'あめじすと', 'らん', 'かすみ', 'こもも', 'さくらこ', 'さくらもち', 'ももこ', 'こもれび', 'はる', 'はるか', 'はるな', 'はるいろ', 'ふわもも', 'ももまる', 'ぴーち', 'あまいろ', 'ふじこ', 'ふじまる', 'ふじの', 'むらさきもち', 'すみれこ', 'すみれまる', 'らいらっく', 'らべん', 'らべる', 'るぴ', 'あめじす', 'しおん', 'ききょう', 'あやめ', 'あすたー', 'ぼたん', 'れんげ', 'むくげ', 'まりー', 'はなびら', 'こでまり', 'こはな', 'はなこ'],
-    pattern: ['ほし', 'すばる', 'ほくと', 'こすも', 'こめっと', 'べが', 'すぴか', 'ぎんが', 'おりおん', 'るな', 'みずたま', 'どっと', 'てんてん', 'ちょこちっぷ', 'しま', 'とら', 'たいが', 'まだら', 'ぽるか', 'ごましお', 'ぽち', 'ぽちこ', 'ぽっけ', 'ちっぷ', 'まめ', 'まめた', 'しまこ', 'しまじろう', 'とらまる', 'ぱっち', 'まーぶる', 'ぽるぽる', 'もざいく', 'ぴっけ', 'てまり'],
-    stars: ['しりうす', 'あるたいる', 'でねぶ', 'ぷれあです', 'あんどろめだ', 'ねびゅら', 'くえーさー', 'せいら', 'るみな', 'ほしぞら', 'ほしみ', 'きらら', 'きらり', 'きら', 'すてら', 'のば', 'るちあ', 'りゅうせい', 'ながれぼし', 'あかつき'],
-  };
-  const NAMES = ['きなこ', 'マロン', 'ゆず', 'こはく', 'ぽてと', 'みかん', 'だいず', 'あんず', 'ごま', 'ちくわ', 'むぎ', 'ぷりん', 'すず', 'こむぎ', 'はな', 'そら', 'くるみ', 'おもち', 'たまき', 'ぽん', 'レモン', 'ココア', 'しらたま', 'のり', 'べに', ...Object.values(NAME_THEMES).flat()];
-  // 元の300種類を残し、色や模様に沿った呼び名を追加。かな表記が重なるものは一度だけ登録。
-  const nameKeys = new Map(NAMES.map(n => [n, nameIdentity(n)]));
-  const neutralNames = [];
-  {
-    const seen = new Set(nameKeys.values());
-    function addNames(pool, roots, endings, count = 250) {
-      for (const ending of endings.split(' ')) for (const root of roots.split(' ')) {
-        const name = root + ending, key = nameIdentity(name);
-        if (seen.has(key) || name.length > 10) continue;
-        seen.add(key); nameKeys.set(name, key);
-        NAMES.push(name); pool.push(name);
-        if (!--count) return;
-      }
-    }
-    addNames(NAME_THEMES.white,
-      'ゆき しろ わた もち ふわ こゆき しも きり はく みるく ましゅ くも あわ まゆ うさ しずく こな こめ こおり みぞれ あられ すのー ぱーる ほいっぷ しふぉん すふれ しらたま まふゆ さら つらら ふゆ しお こっとん こはく',
-      'まる たん りん っこ み もち ぽん のすけ ちゃん');
-    addNames(NAME_THEMES.dark,
-      'くろ すみ かげ よる くろみつ ちょこ もか かかお ごま こげ のり あん こく くろまめ やみ こげちゃ こんぶ ひじき ねろ くるみ びたー おはぎ つき くろごま あずき くり ちゃ そば くろねこ たぬ くま こぐま まめ すす',
-      'すけ まる きち たろう りん もち べえ ぽん ちゃん');
-    addNames(NAME_THEMES.orange,
-      'ゆず みかん あんず あかね ひなた びわ はにー りんご いちご もみじ あさひ ひま ぽんかん はち かりん こなつ きん こがね きつね ぽてと たんぽぽ もなか べに うめ あめ きなこ れもん なつ ぷりん こむぎ まろん くりーむ だいだい こはる',
-      'ぽん まる りん あめ もち たん っち ぱん ちゃん');
-    addNames(NAME_THEMES.soft,
-      'ふじ さくら はな らら ゆめ すみれ もも こもも つぼみ れんげ みお はる あじさい すず らん りら りり ねね まい ひな もえ つゆ あや なでしこ りん ふう かの ひめ まり まな なの りこ ゆい すい',
-      'の か り こ み ひめ まる ちゃん りん');
-    addNames(NAME_THEMES.pattern,
-      'とら しま まめ てん ぽち つぶ ごま てまり みけ べっこう ちっぷ どっと みず こてつ ひょう ぷち もこ たま まろ ぴこ まーぶる ぽっけ まる こま ぽん ころ ぴょこ ぶち うず きじ ふち ぼたん もなか ちび',
-      'まる すけ きち た りん のすけ ひめ たろう ちゃん');
-    addNames(NAME_THEMES.stars,
-      'ほし そら つき きら るな ひかり ぎん よぞら すばる こすも べが あま るり ほたる あお なな ゆう みかづき あかつき かなた きん ひな せい あさ よい てん みら ひより しずく はれ なぎ みな とわ りゅう',
-      'まる りん の み ひめ たん きち ちゃん ぽん');
-    addNames(neutralNames,
-      'れお ぷく こむぎ ぽて ぴこ ころ もこ ちび ぽん もな うた まる くう すず そら ふく ちゃちゃ ぴの まめ ぷりん りく うみ かい はる もぐ らむ ここ ちょこ くる みみ ぽむ',
-      'たん っち すけ ちゃん きち まる りん ぽん ひめ たろう', 200);
-  }
   const TIPS = [
     'レオパ（ヒョウモントカゲモドキ）にはまぶたがあるので、まばたきができます。',
     'レオパはトイレの場所を決める習性があります。フンはいつもケースの同じ隅に。',
@@ -574,26 +529,19 @@
   }
   const unseen = x => G.dexMatches(x.genes, x.tang, x.poly).some(id => !S.dex[id]);
   // 呼び名の候補だけを選ぶ。すでに付いている名前や、見た目の数値は変えない。
-  function unusedName(look = {}, reserved = []) {
-    const used = new Set(S.geckos.map(g => nameIdentity(g.name)).concat(reserved.map(nameIdentity))), genes = G.normGenes(look.genes), p = look.poly || {};
-    let preferred;
-    if ((p.mel || 0) >= 75 && genes.alb !== 2 && genes.bell !== 2) preferred = NAME_THEMES.dark.concat(['ココア', 'ごま', 'のり']);
-    else if (G.isGalaxy(genes, p)) preferred = NAME_THEMES.pattern.slice(0, 10).concat(NAME_THEMES.stars);
-    else if (genes.bliz === 2 || genes.snow > 0) preferred = NAME_THEMES.white.concat(['しらたま', 'おもち']);
-    else if ((look.tang || 0) >= 65) preferred = NAME_THEMES.orange.concat(['みかん', 'あんず', 'べに']);
-    else if ((p.lav || 0) >= 65) preferred = NAME_THEMES.soft;
-    else if (genes.alb === 2 || genes.bell === 2) preferred = NAME_THEMES.soft.concat(NAME_THEMES.white);
-    else if ((p.aberrant || 0) >= 60) preferred = NAME_THEMES.pattern.slice(10);
-    else if ((p.spots || 0) >= 60) preferred = ['ごま', 'ごましお', 'みずたま', 'どっと', 'てんてん', 'ちょこちっぷ', 'まだら', 'ぽるか', ...NAME_THEMES.pattern.slice(35)];
-    else preferred = ['きなこ', 'マロン', 'ゆず', 'こはく', 'ぽてと', 'だいず', 'ちくわ', 'むぎ', 'ぷりん', 'こむぎ', 'くるみ', 'レモン', ...neutralNames];
-    // 合う名前を使い切ったら、色を限定しない呼び名、そのほかの未使用候補へ。
-    for (const pool of [preferred, ['すず', 'はな', 'そら', 'たまき', 'ぽん', 'まゆ', 'ふわり', 'かすみ'], neutralNames, NAMES]) {
-      const free = pool.filter(n => !used.has(nameKeys.get(n)));
-      if (free.length) return pick(free);
+  // 提案の履歴は命名画面を開いている間だけ。手入力やセーブには影響させない。
+  const nameSessions = new WeakMap();
+  function unusedName(look, input) {
+    if (!input) return window.LeopaNames.suggest(S.geckos, look);
+    let session = nameSessions.get(input);
+    if (!session) {
+      session = { previous: [look.name], turn: 0 };
+      nameSessions.set(input, session);
     }
-    let suffix = 1;
-    while (used.has(nameIdentity('レオパ' + suffix))) suffix++;
-    return 'レオパ' + suffix;
+    const name = window.LeopaNames.suggest(S.geckos, look, input.value, session.previous, ++session.turn);
+    session.previous.unshift(name);
+    session.previous.length = Math.min(6, session.previous.length);
+    return name;
   }
 
   // ---------- 時間の流れ（アプリを閉じていた間もまとめて進める）
@@ -2020,7 +1968,7 @@
     suggestName(t) {
       const g = S.geckos.find(x => x.id === t.dataset.id), form = $('#renameForm'), input = $('#renameInput');
       if (!g || !form || form.dataset.id !== g.id || !input) return;
-      input.value = unusedName(g, [input.value]);
+      input.value = unusedName(g, input);
       input.dataset.autoName = input.value;
       input.focus();
     },
@@ -2583,6 +2531,9 @@
     toast(`ギフトを受け取りました！ ${gift.text}`);
     renderView(); save();
   });
+  document.addEventListener('input', ev => {
+    if (ev.target.id === 'renameInput') delete ev.target.dataset.autoName;
+  });
   document.addEventListener('submit', ev => {
     if (ev.target.id !== 'renameForm') return;
     ev.preventDefault();
@@ -2593,7 +2544,7 @@
     const g = S.geckos.find(x => x.id === form.dataset.id);
     const input = $('#renameInput');
     let v = input.value.trim().slice(0, 10);
-    if (g && v && input.dataset.autoName === v && S.geckos.some(x => x.id !== g.id && nameIdentity(x.name) === nameIdentity(v))) v = unusedName(g);
+    if (g && v && input.dataset.autoName === v && S.geckos.some(x => x.id !== g.id && nameIdentity(x.name) === nameIdentity(v))) v = unusedName(g, input);
     if (g && v) { g.name = v; for (const goal of S.breedingGoals) if (goal.childId === g.id) goal.child = v; }
     if (g && form.dataset.goto) {
       S.selected = g.id;
