@@ -12,7 +12,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k.includes('webgl') ? null : get.call(this, k, ...a); };
     });
     const code = fs.readFileSync(__dirname + '/../../js/app.js', 'utf8')
-      .replace(/\}\)\(\);\s*$/, 'window.T = { actions: ACTIONS, saveNow, exportSave, readState, tick, NAMES };})();');
+      .replace(/\}\)\(\);\s*$/, 'window.T = { actions: ACTIONS, saveNow, exportSave, readState, tick };})();');
     await p.route('**/js/app.js', r => r.fulfill({ contentType: 'application/javascript', body: code }));
     await p.goto(process.env.BASE || 'http://localhost:8123');
     await require('./start.js')(p);
@@ -25,7 +25,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       s.cases = 2500; s.tut = { step: 99 }; s.nextId = 2501;
       for (let i = 3; i <= 2500; i++) {
         const g = structuredClone(s.geckos[i % 2]);
-        g.id = 'big' + i; g.name = T.NAMES[i - 3] || 'レオパ' + (i - 2002);
+        g.id = 'big' + i; g.name = LeopaNames.all[i - 3] || 'レオパ' + (i - 2002);
         g.seed = Math.floor(1e9 * Math.random()); g.growth = 160; g.gen = 2;
         g.parents = { mom: { ...s.familyRecords[s.geckos[1].id] }, dad: { ...s.familyRecords[s.geckos[0].id] } };
         g.wlog = Array.from({ length: 90 }, (_, j) => {
