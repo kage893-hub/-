@@ -72,6 +72,18 @@
         new Set(s.geckos.map(g => g.id)).size !== s.geckos.length ||
         s.eggs.some(e => !e?.id || !Number.isFinite(e.hatchAt)) ||
         Object.values(s.albums || {}).some(a => !Array.isArray(a?.entries))) throw Error('セーブの内容を確認できません');
+    if (s.exhibits != null) {
+      if (!Array.isArray(s.exhibits)) throw Error('展示の記録を開けません');
+      const ids = new Set();
+      for (const a of Object.values(s.albums || {})) for (const e of a.entries) if (e?.pid) ids.add(e.pid);
+      for (const r of s.exhibits) {
+        if (!r || !['line', 'home', 'first'].includes(r.topic) || !Number.isFinite(r.at) ||
+            typeof r.pid !== 'string' || !r.pid || ids.has(r.pid) || typeof r.note !== 'string' ||
+            !Array.isArray(r.names) || (r.names.length && r.names.length !== (r.topic === 'line' ? 3 : 1)) ||
+            r.names.some(n => typeof n !== 'string')) throw Error('展示の記録を開けません');
+        ids.add(r.pid);
+      }
+    }
     return s;
   }
   root.LeopaStorage = { snapshot, expand, recovery, checkState };

@@ -332,6 +332,7 @@
     s.speedBefore36 = [1, 3, 12].includes(s.speedBefore36) && (s.speedBefore36 !== 12 || s.speedOpen) ? s.speedBefore36 : 3;
     if (s.speed === 36 && !s.speed36Until) s.speed = s.speedBefore36;
     window.LeopaActivities.normalize(s);
+    s.exhibits = s.exhibits || [];
     for (const g of s.geckos) if (!Number.isFinite(g.emptyH) || g.emptyH < 0) g.emptyH = 0;
     const study = s.study || {};
     s.study = { day: typeof study.day === 'string' ? study.day : '', rewarded: Number.isInteger(study.rewarded) ? clamp(study.rewarded, 0, 10) : 0, total: Number.isInteger(study.total) ? Math.max(0, study.total) : 0 };
@@ -393,9 +394,14 @@
     setTimeout(() => location.reload(), 1200);
   }
   let saveRevision = 0, lastPoint = 0;
+  // 展示は写真枠と別。控えを作る・復元するときだけ共通の画像保管庫を通す。
+  function* pictureEntries(state) {
+    for (const a of Object.values(state.albums || {})) yield* a.entries;
+    yield* state.exhibits || [];
+  }
   function collectPhotos(state) {
     const photos = Object.create(null);
-    for (const a of Object.values(state.albums || {})) for (const e of a.entries) {
+    for (const e of pictureEntries(state)) {
       if (!e.pid) continue;
       const data = getPhoto(e);
       if (!data) throw Error('写真が見つかりません');
@@ -430,6 +436,7 @@
       const raw = storeState(json, packed, snapshot !== S);
       markSaved();
       autoPoint(raw);
+      return true;
     } catch (e) { saveWarning(); }
   }
   window.__leopaSave = () => ({ INSTANCE, lastStamp, stamp: readStamp(), saveLocked }); // 動作確認用
@@ -480,7 +487,7 @@
       calc: 10, dust: true, layBox: [], learned: {}, starterFlag: true,
       clinicApology: { visits: 0, coins: 0, at: Date.now(), announced: true },
       speed36Until: 0, speedBefore36: 3,
-      sitter: null, favorites: [], careGroups: [], breedingGoals: [], playpen: { slots: window.LeopaActivities.DEFAULT_PEN.map(t => ({ t, rot: 0 })) },
+      sitter: null, favorites: [], exhibits: [], careGroups: [], breedingGoals: [], playpen: { slots: window.LeopaActivities.DEFAULT_PEN.map(t => ({ t, rot: 0 })) },
     };
     // はじめはショップでレオパを選ぶところから
     S.starters = makeStarters();
@@ -3136,7 +3143,10 @@
     const dtabs = `<div class="shop-tabs three" role="tablist">${[['dex', '図鑑'], ['show', '品評会'], ['rec', '実績']].map(([k, n]) => `<button role="tab" aria-selected="${dtab === k}" class="${dtab === k ? 'on' : ''}" data-action="dexTab" data-tab="${k}">${n}${k === 'rec' ? achBadge() : ''}</button>`).join('')}</div>`;
     if (dtab === 'rec') {
       const albums = Object.entries(S.albums || {}), page = $('#albumRows')?.dataset.page;
-      const html = `<h2 class="h2">実績・アルバム</h2>${dtabs}${albums.length ? `<h3 class="h3">思い出アルバム <small class="muted">${albums.length}匹</small></h3><div class="decor-inv" id="albumRows"></div>` : ''}<details class="achievement-fold" id="achievementFold" ${achievementsOpen ? 'open' : ''}><summary>実績 ${achBadge()}<small class="muted"><span class="fold-closed">押して見る</span><span class="fold-open">押して閉じる</span></small></summary>${achSection()}</details>${achievementSection()}${learnSection()}`;
+      const html = `<h2 class="h2">実績・アルバム</h2>${dtabs}
+        <button class="gallery-entry" data-action="gallery"><span class="gallery-emblem" aria-hidden="true"></span>
+          <span><b>わが家の展示室</b><small>今週のお題　${LeopaGallery.weekly().label}</small></span><span aria-hidden="true">›</span></button>
+        ${albums.length ? `<h3 class="h3">思い出アルバム <small class="muted">${albums.length}匹</small></h3><div class="decor-inv" id="albumRows"></div>` : ''}<details class="achievement-fold" id="achievementFold" ${achievementsOpen ? 'open' : ''}><summary>実績 ${achBadge()}<small class="muted"><span class="fold-closed">押して見る</span><span class="fold-open">押して閉じる</span></small></summary>${achSection()}</details>${achievementSection()}${learnSection()}`;
       if (html !== dexHTML) { setHTML($('#view-dex'), html); dexHTML = html; }
       if (albums.length) albumList(albums, page);
       return;
@@ -4547,6 +4557,7 @@
       <h3 class="sheet-title">${esc(record?.name || a.name)} <span class="sex ${a.sex}">${a.sex === 'M' ? '♂' : '♀'}</span></h3>
       <p class="muted small">${visibleRecord(record) ? esc(a.morph || '') : ''}${g ? ` ・ いっしょに暮らして ${ageText(g)}` : ' ・ 旅立ちました'}</p>
       ${compareButton(record)}
+      ${canShow(record) ? `<button class="act" data-action="gallery" data-id="${esc(id)}">わが家の展示室</button>` : ''}
       ${g ? `<button class="act primary" data-action="snapPhoto" data-id="${id}" ${photos >= MAX_PHOTOS ? 'disabled' : ''}>いまの様子を写真にとる（${photos}/${MAX_PHOTOS}）</button>` : ''}
       <ol class="album">${a.entries.slice().reverse().map((e, i) => {
         const idx = a.entries.length - 1 - i;
@@ -4659,7 +4670,7 @@
   // 復元前の検査では本体にも写真にも書き込まない。
   function validateBackup(obj) {
     LeopaStorage.checkState(obj.save);
-    for (const a of Object.values(obj.save.albums || {})) for (const entry of a.entries) {
+    for (const entry of pictureEntries(obj.save)) {
       if (!entry || (typeof entry.text !== 'string' && !entry.img && !entry.pid)) throw Error('アルバムの記録を開けません');
       if (!entry.pid && !entry.img) continue;
       const photo = entry.img || obj.photos?.[entry.pid];
@@ -4676,7 +4687,7 @@
     validateBackup(obj);
     const state = migrate(obj.save), staged = [], keep = new Set();
     try {
-      for (const a of Object.values(state.albums || {})) for (const entry of a.entries) {
+      for (const entry of pictureEntries(state)) {
         if (!entry.pid && !entry.img) continue;
         const data = entry.img || obj.photos[entry.pid];
         let id = entry.pid;
@@ -4771,7 +4782,7 @@
     const n = Object.values(sv.albums || {}).reduce((sum, a) => sum + a.entries.filter(e => e.pid || e.img).length, 0);
     const at = Number.isFinite(obj.at) ? new Date(obj.at) : null;
     return `<div class="card bk-card"><b>この控えの中身</b>
-      <div class="bk-rows"><span>レオパ</span><b>${sv.geckos.length}匹</b><span>コイン</span><b>${sv.coins || 0}</b><span>図鑑</span><b>${G.DEX.filter(d => (sv.dex || {})[d.id]).length} / ${G.DEX.length}</b><span>アルバムの写真</span><b>${n}枚</b>${at ? `<span>控えをとった日</span><b>${at.getMonth() + 1}月${at.getDate()}日 ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}</b>` : ''}</div>
+      <div class="bk-rows"><span>レオパ</span><b>${sv.geckos.length}匹</b><span>コイン</span><b>${sv.coins || 0}</b><span>図鑑</span><b>${G.DEX.filter(d => (sv.dex || {})[d.id]).length} / ${G.DEX.length}</b><span>アルバムの写真</span><b>${n}枚</b>${sv.exhibits?.length ? `<span>展示カード</span><b>${sv.exhibits.length}枚</b>` : ''}${at ? `<span>控えをとった日</span><b>${at.getMonth() + 1}月${at.getDate()}日 ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}</b>` : ''}</div>
       <p class="notice">もどすと、<b>いまのデータはこの控えで置きかわります</b>。いまのデータを残したいときは、先に「控えをつくる」でとっておいてください。</p>
       <button class="act danger" data-action="bkRestore">この控えでもどす</button></div>`;
   }
@@ -5117,6 +5128,40 @@
       if (shot && !shot.saving) downloadShot(shot);
     },
   });
+
+  // 展示用の背景画像を保存。あとから名前とひと言を隠せるように、文字は別に持つ。
+  async function changeExhibit(record, background) {
+    if (saveLocked || otherSavedNewer()) { reloadForNewer(); return false; }
+    const remove = !background, index = S.exhibits.indexOf(record);
+    if (remove && index < 0) return false;
+    if (remove) S.exhibits.splice(index, 1);
+    else {
+      try { record.pid = putPhoto(background); }
+      catch (e) { toast('写真の空きが足りません。ダウンロードも使えます'); return false; }
+      S.exhibits.unshift(record);
+    }
+    if (!await saveNow()) {
+      if (remove) S.exhibits.splice(index, 0, record);
+      else { S.exhibits.shift(); dropPhoto(record); }
+      return false;
+    }
+    if (remove) dropPhoto(record);
+    return true;
+  }
+
+  ACTIONS.gallery = t => {
+    const from = t.dataset.id;
+    openSheet('<div id="gallery"></div>', { focus: false });
+    LeopaGallery.open($('#gallery'), {
+      state: S, focus: from || S.selected, canShow, stageOf, nameOf, lookOf, esc, getPhoto, toast,
+      close: () => from ? openAlbum(from) : closeSheet(),
+      changeExhibit,
+      snapshot(id) {
+        if (!tank || id !== tankGid || id !== S.selected || playSession || editing || pairScene) return null;
+        try { return tank.casePhoto(); } catch (e) { return null; }
+      },
+    });
+  };
 
   // ---- プロフィールカード：名前・モルフ・家系・体重を1枚の画像に
   function profileCard(g) {

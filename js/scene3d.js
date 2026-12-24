@@ -4143,6 +4143,22 @@
       c.getContext('2d').drawImage(src, 0, 0, w, h);
       return c.toDataURL('image/jpeg', 0.72);
     }
+    // 展示用は画面の縦横比・追尾・ズームに左右されず、家具まで収める。
+    function casePhoto() {
+      const w = 924, h = 554, ratio = renderer.getPixelRatio();
+      const size = renderer.getSize(new T.Vector2());
+      const overview = new T.PerspectiveCamera(34, w / h, 0.1, 100);
+      overview.position.copy(HOME.pos).multiplyScalar(1.12);
+      overview.lookAt(0, 0.28, 0.25);
+      try {
+        renderer.setSize(w / ratio, h / ratio, false);
+        renderer.render(scene, overview);
+        return renderer.domElement.toDataURL('image/jpeg', 0.94);
+      } finally {
+        renderer.setSize(size.x, size.y, false);
+        if (st.active) renderer.render(scene, camera);
+      }
+    }
     function setDirty(on) { dirt.visible = on; }
     function wake() {
       if (st.hidePeek) { st.hidePeek = null; st.mode = 'idle'; st.wait = 0.8; }
@@ -5891,7 +5907,7 @@
       startTweezers, tweezersActive: () => !!st.tw,
       startPairing, skipPairing, endPairing: () => endPairing(true), pairing: () => st.pair ? st.pair.ph : null,
       startHandling, endHandling: () => endHandling(true), handCmd, handling: () => st.hand ? st.hand.phase : null,
-      _st: st, _cam: camera, _hide: () => HIDE, refreshDecor, setCage, setGecko, spawnFood, takeFoods, setPoops, setNight, setClock, snapshot, setDirty, wake, hearts, setClose, setObserve, setDecor, setEdit,
+      _st: st, _cam: camera, _hide: () => HIDE, refreshDecor, setCage, setGecko, spawnFood, takeFoods, setPoops, setNight, setClock, snapshot, casePhoto, setDirty, wake, hearts, setClose, setObserve, setDecor, setEdit,
       pendingFoods: () => st.foods.filter(f => !f.refuse).map(f => f.kind),
       lick() { st.lick = 0.9; },
       happy() { st.happy = 1.4; if (st.sleeping) wake(); seen('happy'); },

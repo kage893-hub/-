@@ -21,6 +21,7 @@
 | js/activities.js | お世話一覧・繁殖目標・おさんぽの保存項目と内容 |
 | js/compare.js | 家族アルバムの親子・成長比較、遺伝子ごとの確率と由来 |
 | js/family.js | 家系の記録・親子孫のつながり（個体ごとに1件保存） |
+| js/gallery.js | わが家の展示室（日曜のお題・三代の家系・ケース・最初の子・カード作成） |
 | js/study.js | 小学1年生向けの自作問題（さんすう・こくご） |
 | js/kids.js | ひらがなモード（画面の文字を MutationObserver で変換） |
 | js/music.js / js/photo-save.js | 音楽／写真の保存・共有 |
@@ -46,6 +47,7 @@
 - ペットシッターは100コインで全員を実時間24時間お世話する。倍速変更で期限を変えない。延長も100コインで実時間24時間を追加し、自動更新しない。契約・報告は `S.sitter` に保存し、古いセーブは `migrate()` で未契約にする。給餌・掃除・水替えは実時間5分ごとに処理し、留守中も期限内だけ計算する。エサ・粉は在庫を消費し、自動のお世話ではコイン・今日のおせわ・手動のお世話の実績を増やさない。
 
 - 家系の記録は `S.familyRecords` に個体ごとに保存し、親のIDでつなぐ。古い親の写しは `seed` で同じ個体を識別し、名前だけでは結び付けない。里親・販売の前にも記録を保存する。新しい親の写しには `id` を含める。
+- 展示は自分で保存したカードだけを S.exhibits に残す。背景はアルバムと同じ画像保管庫に置き、写真枠とは別に数える。控えには両方を含める。名前とひと言を隠せるように背景画像には書き込まない。家系の判定には個体IDを使い、未発見の姿を見せない。日曜にお題を切り替えても全種類を遊べる。
 - 家族アルバムはふ化時の命名、成長記録アルバム、家系図、達成した繁殖目標から開く。親は `familyRecords` の親IDで引き、名前だけで補わない。未発見の特殊な姿は表示しない。ヨコヅナの幼い姿には元のモルフを使う。
 - 比較する2枚は同じ構図で必要時に描く。比較画像をセーブや写真枠に入れない。過去の再現と将来の予想を区別する。お迎え時の成長度 `growth0` は、ふ化した子以外で記録がある場合だけ家系にも保持する。比較の操作ではふ化や報酬処理を再実行しない。次の卵は空きとふ化時刻を再確認する。
 - 繁殖目標で親を決めたときは `prediction` に親ID・確率・目安かどうかを保存し、達成後は上書きしない。旧版は数値を推定し直した場合に「再計算」と表示する。図鑑目標の確率と、1つの遺伝子のコピー数の確率は区別する。
@@ -93,7 +95,7 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best・show-rating）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best・show-rating・gallery）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から24枠への拡張、価格、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、ひらがなを検査する。
@@ -103,6 +105,7 @@
   - care-groups はグループの重複所属・検索・画面復帰・編集・削除・旅立ち・ひらがなと2,500匹の一括選択を検査する。
   - sitter-order は日曜の不足分転記・入場の取消・延長中の24時間・在庫の再確認・手入力・25%引き・連打・残高・閉場を検査する。
   - show-rating は通常30種・隠し5種と6部門、無地の斑点30,603通り、図鑑の境界、得点と星の下限、出品前の特徴変更と再検査、審査理由、個別と一括の一致、ひらがなを検査する。
+  - gallery はお題3種・日曜の境目・同名と旅立ち・未発見の姿・2,500匹・名前の非表示・画像の保存と復元・容量不足・削除・ひらがなを検査する。
   - show-best は個体・部門別の自己ベスト、初参加と同点、同名、入賞順・絞り込み・報酬と再読み込みを検査する。
   - drinking は水入れ8種と体格5段階で舌先の接触と飲み込む動作を確かめ、水面の波紋、動きの軽減、家具変更時の中断も検査する。
   - compare は同名・片親・旅立ち・予想の保存と再計算・連続ふ化・隠しモルフ・ひらがな・スマホ幅を、compare-3d は実モデルのふ化から全身・顔・成長・重ね合わせ・写真枠の維持まで検査する。
