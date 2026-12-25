@@ -26,7 +26,8 @@
   const speedX = () => (S && S.speed) || 3;
   // 実際の日数をゲーム内の時間に直す（抱卵・ふ化・おやすみも成長と同じ速さで進む）
   const realDays = d => d * DAYMS / speedX();
-  const INCUBATOR_START = 12, INCUBATOR_MAX = 24, INCUBATOR_STEP = 2, INCUBATOR_PRICE_STEP = 500;
+  const INCUBATOR_START = 12, INCUBATOR_MAX = 40, INCUBATOR_STEP = 2;
+  const INCUBATOR_PRICE_STEP = 500, INCUBATOR_MAX_PRICE = 3000;
   const CASE_MAX = 2500;
 
   const FOODS = {
@@ -686,7 +687,10 @@
   }
   // 産卵床の卵にも、移す先の枠を残しておく。
   function canLayClutch() { return S.eggs.length + (S.layBox?.length || 0) + 2 <= S.incubatorSlots; }
-  function incubatorPrice() { return INCUBATOR_PRICE_STEP * (1 + (S.incubatorSlots - INCUBATOR_START) / INCUBATOR_STEP); }
+  function incubatorPrice() {
+    const purchased = (S.incubatorSlots - INCUBATOR_START) / INCUBATOR_STEP;
+    return Math.min(INCUBATOR_MAX_PRICE, INCUBATOR_PRICE_STEP * (purchased + 1));
+  }
   function layEggs(g, now) {
     if (!canLayClutch()) return;
     S.layBox = S.layBox || [];

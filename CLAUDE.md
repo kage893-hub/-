@@ -98,7 +98,7 @@
 - 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best・show-rating・gallery）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
-  - incubator は12枠から24枠への拡張、価格、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、ひらがなを検査する。
+  - incubator は12枠から40枠までの拡張（2枠ずつ、500コインから500コイン刻みで最大3,000コイン）、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、満杯からの再読込、ひらがなを検査する。
   - cage-sets は5種の300コイン・初回の家具5点・残高不足・重複受け取り防止・別ケースへの適用・再読み込み・単品販売・もようがえへの移動・ひらがなを検査する。
   - themed-decor は家具25点の実モデル・器内の水面・入口と屋根・ケージ別の絞り込み・購入と保存・水替えと湿度を検査する。
   - show-batch は星の分類、出品前の確認・取消、連打や条件変更、個別出品と報酬・記録の一致を検査する。
