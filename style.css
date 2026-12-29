@@ -1085,6 +1085,15 @@ body.sheet-open { overflow: hidden; }
 .care-person-main .tags { margin-top: 6px; }
 .favorite-button { width: 44px; min-height: 48px; flex-shrink: 0; color: var(--muted); background: none; border: 0; border-radius: 14px; font-size: 26px; cursor: pointer; }
 .favorite-button[aria-pressed="true"] { color: #9c6900; background: #fff1c5; }
+.care-tools { display: flex; flex: none; gap: 4px; align-items: center; }
+.sale-lock.compact { display: grid; place-items: center; width: 44px; height: 48px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); cursor: pointer; }
+.sale-lock[aria-pressed="true"] { color: #fff; background: #326250; border-color: #326250; }
+.sale-mark { display: inline-flex; flex: none; }
+.sale-mark .ic, .lock-hint .ic, .sale-lock.compact .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sale-lock.compact .ic { width: 22px; height: 22px; }
+.lock-hint .ic { vertical-align: -.18em; }
+.unlock-pet { background: var(--surface-2); overflow-wrap: anywhere; }
+@media (max-width: 370px) { .care-tools { flex-direction: column; } }
 .goal-card { margin: 12px 0; overflow-wrap: anywhere; }
 .goal-card .actions { flex-wrap:wrap; }
 .pen-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 15px 0; }

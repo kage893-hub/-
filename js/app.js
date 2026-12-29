@@ -306,6 +306,11 @@
     if (s.expo) {
       for (const offer of s.expo.stock || []) delete offer.other;
       delete s.expo.order; delete s.expo.others;
+      // 控えの復元時も、販売予定とロックが同時に残っていたら保護を優先する。
+      if (s.expo.booth?.length) {
+        const locked = new Set(s.geckos.filter(g => g.saleLocked).map(g => g.id));
+        s.expo.booth = s.expo.booth.filter(b => b.result || !locked.has(b.id));
+      }
     }
     if (s.calc == null) { s.calc = 10; s.dust = true; }
     // ベルアルビノ・ジャイアントの遺伝子が増えたので、そろえておく
@@ -2071,8 +2076,9 @@
       renderView();
     },
     pairSkip() { if (tank && tank.skipPairing) tank.skipPairing(); else finishPairScene(false); },
-    // お別れの確認（里親・ブリーダー依頼 共通）
+    // お別れの確認（里親・ブリーダー依頼・ショー共通）
     farewell(g, to, reward, btnAttrs) {
+      if (g.saleLocked) return;
       const days = Math.max(0, Math.floor((Date.now() - (g.adopted || g.born)) / DAYMS));
       const memories = (S.albums && S.albums[g.id] ? S.albums[g.id].entries.length : 0);
       openSheet(`<div class="farewell">
@@ -2089,28 +2095,20 @@
     },
     rehomeMenu() {
       const g = selected();
-      if (!g) return;
+      if (!g || g.saleLocked) return;
       if (!S.license) { needLicense(() => {}); return; }
       if (S.geckos.length <= 1) { toast('さいごの1匹は手放せません'); return; }
       if (g.gravid) { toast('抱卵中は里親に出せません'); return; }
       ACTIONS.farewell(g, 'やさしい飼い主さん', Math.round(valueOf(g) * 0.8), `data-action="rehome" data-id="${g.id}"`);
     },
     rehome(t) {
-      const g = S.geckos.find(x => x.id === t.dataset.id) || selected();
-      if (!g || S.geckos.length <= 1 || g.gravid) return;
+      const g = S.geckos.find(x => x.id === t.dataset.id);
+      if (!g || g.gravid) return;
       const reward = Math.round(valueOf(g) * 0.8);
-      memo(g, 'やさしい飼い主さんのもとへ旅立った。元気でね');
-      const back = returnDecor(g);
-      window.LeopaFamily.sync(S);
-      S.geckos = S.geckos.filter(x => x !== g);
-      ACTIVITIES.leaveGroups(S, g.id);
-      S.coins += reward;
-      S.stats.rehomed++;
-      S.selected = S.geckos[0].id;
+      if (!sendAway(g, reward, 'やさしい飼い主さんのもとへ旅立った。元気でね')) return;
       closeSheet();
       sfx('coin');
       toast(`${g.name}は新しい家族のもとへ。元気でね！（+${reward}）`);
-      if (back) toast(`ケースの家具${back}個は、手持ちにもどしました`);
       renderView();
       save();
     },
@@ -2666,6 +2664,8 @@
     heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     sofa: '<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3 12a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v6H3z"/><path d="M5 18v2M19 18v2"/>',
     home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>',
+    unlock: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 9.9-1M12 15v2"/>',
     card: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16c.6-1.6 1.7-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 13.5h4"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   };
@@ -2695,7 +2695,7 @@
     const more = '<button class="chip ghost" data-action="careMenu">… 一覧</button>';
     setHTML(tabs,
       (S.geckos.length > 1 ? '<button class="chip ghost sort-chip" data-action="sortMenu" aria-label="ならびかえ">⇅ ならびかえ</button>' : '') +
-      (start ? more : '') + S.geckos.slice(start, end).map(x => `<button class="chip${x.id === S.selected ? ' on' : ''}" data-action="select" data-id="${x.id}" aria-pressed="${x.id === S.selected}">${A.swatch(x)}<span>${esc(x.name)}</span><span class="sex ${x.sex}">${sexMark(x)}</span>${needsCare(x) ? '<i class="dot" aria-label="お世話が必要"></i>' : ''}</button>`).join('') +
+      (start ? more : '') + S.geckos.slice(start, end).map(x => `<button class="chip${x.id === S.selected ? ' on' : ''}" data-action="select" data-id="${x.id}" aria-pressed="${x.id === S.selected}">${A.swatch(x)}<span>${esc(x.name)}</span><span class="sex ${x.sex}">${sexMark(x)}</span>${saleLockMark(x)}${needsCare(x) ? '<i class="dot" aria-label="お世話が必要"></i>' : ''}</button>`).join('') +
       (end < S.geckos.length ? more : '') +
       (S.geckos.length < S.cases ? `<span class="chip ghost">空きケース ${S.cases - S.geckos.length}</span>` : ''));
     if (S.geckos.length > 100 && tabs._current !== g?.id + ':' + index) {
@@ -2706,7 +2706,7 @@
     sceneMount();
     if (!g) { setHTML($('#caseInfo'), ''); setHTML($('#tankName'), ''); return; }
     if (playSession) {
-      setHTML($('#tankName'), `<b>${esc(g.name)}</b><span class="pill good">おさんぽ中</span>`);
+      setHTML($('#tankName'), `${saleLockMark(g)}<b>${esc(g.name)}</b><span class="pill good">おさんぽ中</span>`);
       setHTML($('#caseInfo'), `<div class="card walk-card"><h2 class="h2">おさんぽスペース</h2><p id="walkNote">行ってほしい床をタップすると、そちらへ向かいます。休んでいる様子も見守ろう。</p><div class="actions"><button class="act" data-action="walkLayout">配置を変える</button><button class="act primary" data-action="walkEnd">ケースに戻る</button></div><p class="muted small">1匹ずつ、広い囲いの中でゆっくり探索します。</p></div>`);
       return;
     }
@@ -2717,7 +2717,7 @@
     const next = st === 'baby' ? GROWTH.young : st === 'young' ? GROWTH.adult : GROWTH.max;
     const growSide = g.growth >= GROWTH.max ? 'MAX' : Math.floor(g.growth);
     const block = pairBlock(g, now);
-    setHTML($('#tankName'), `<b>${esc(g.name)}</b><span class="sex ${g.sex}">${sexMark(g)}</span><span class="pill ${status.cls}">${status.text}</span>`);
+    setHTML($('#tankName'), `${saleLockMark(g)}<b>${esc(g.name)}</b><span class="sex ${g.sex}">${sexMark(g)}</span><span class="pill ${status.cls}">${status.text}</span>`);
     setHTML($('#caseInfo'), `
       ${editing ? editPanel(g) : `<div class="actions">
         <button class="act primary care${tutGlow('feed')}" data-action="feedMenu">${ic('feed')}ごはん</button>
@@ -2777,7 +2777,8 @@
         <button class="act ghost" data-action="family" data-id="${g.id}">家系図を見る</button>
         <button class="act ghost" data-action="pairMenu">${ic('heart')}ペアリング${block ? '' : ' OK'}</button>
         <button class="act ghost" data-action="editStart">${ic('sofa')}もようがえ</button>
-        <button class="act ghost" data-action="rehomeMenu">${ic('home')}里親に出す</button>
+        ${saleLockButton(g)}
+        <button class="act ghost" data-action="rehomeMenu" ${g.saleLocked ? 'disabled' : ''}>${ic('home')}里親に出す</button>
       </div>
       ${expoBanner()}
       <p class="tip"><b>まめちしき</b><span>${TIPS[tipIndex]}</span></p>`}`);
@@ -3439,7 +3440,7 @@
     ['food', 'ごはん', 'feed', g => g.hunger < 60],
     ['clean', 'おそうじ', 'clean', g => g.poop > 0 || g.clean < 70 || !!g.left?.length],
   ];
-  const CARE_FILTERS = [['all', '全員'], ['need', 'お世話が必要'], ...CARE_TYPES, ['favorite', 'お気に入り']];
+  const CARE_FILTERS = [['all', '全員'], ['need', 'お世話が必要'], ...CARE_TYPES, ['favorite', 'お気に入り'], ['locked', 'ロック中']];
   function careCounts(now) {
     const counts = { need: 0, ready: S.eggs.filter(e => now >= e.hatchAt).length, laid: S.layBox.length };
     for (const [key] of CARE_TYPES) counts[key] = 0;
@@ -3505,6 +3506,56 @@
     return careNames.get(g).includes(query);
   }
   function currentGroup() { return S.careGroups.find(group => group.name === careGroup); }
+  function saleLockMark(g) {
+    return g.saleLocked ? `<span class="sale-mark" role="img" aria-label="ロック中">${ic('lock')}</span>` : '';
+  }
+  function saleLockButton(g, compact = false) {
+    const locked = !!g.saleLocked;
+    return `<button class="sale-lock ${compact ? 'compact' : 'act ghost'}" data-action="saleLock" data-id="${esc(g.id)}"
+      aria-label="${esc(g.name)}の販売ロック" aria-pressed="${locked}">
+      ${ic(locked ? 'lock' : 'unlock')}${compact ? '' : locked ? 'ロック中' : '販売ロック'}</button>`;
+  }
+  // 販売ブースでは、出品後に売れる時刻が決まる。取り下げとロックは一緒に保存する。
+  async function setSaleLock(g, locked) {
+    if (saveLocked || otherSavedNewer()) { reloadForNewer(); return; }
+    if (!S.geckos.includes(g) || !!g.saleLocked === locked) return;
+    const booth = S.expo?.booth;
+    const listed = booth?.some(b => b.id === g.id && !b.result);
+    if (locked) g.saleLocked = true;
+    else delete g.saleLocked;
+    if (listed) S.expo.booth = booth.filter(b => b.id !== g.id || b.result);
+    const saved = await saveNow();
+    // 保存できなければ、今開いている画面でも勝手に売れないようにする。
+    if (!saved) g.saleLocked = true;
+    renderView();
+    if (!saved) toast('ロック中です。保存できなかったので、空き容量を確認してね。');
+    else if (locked) toast(`${g.name}をロックしました${listed ? '。販売ブースからも外しました' : ''}`);
+    else toast(`${g.name}のロックを外しました`);
+  }
+  async function saleLock(t) {
+    const g = S.geckos.find(x => x.id === t.dataset.id);
+    if (!g || !t.isConnected || t.getAttribute('aria-pressed') !== String(!!g.saleLocked)) return;
+    const list = t.closest('#careRows');
+    const pos = list && { page: Number(list.dataset.page), top: $('#sheetBody').scrollTop, id: g.id };
+    if (!g.saleLocked) {
+      await setSaleLock(g, true);
+      if (list?.isConnected) careRows(pos.page);
+      return;
+    }
+    const back = () => pos ? careMenu(pos) : closeSheet();
+    openSheet(`<h3 class="sheet-title">${ic('lock')}販売ロックを外しますか？</h3>
+      <div class="row static unlock-pet">${A.swatch(g)}<span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b>
+        <small>${esc(nameOf(g))} ・ 第${g.gen}世代 ・ ${weightOf(g)}g</small></span></div>
+      <p>この子を里親に出したり、ブリーダーの依頼や販売ブースでゆずったりできるようになります。</p>
+      <div class="actions"><button class="act primary" id="keepSaleLock">ロックを続ける</button>
+        <button class="act" id="unlockPet">ロックを外す</button></div>`);
+    $('#keepSaleLock').onclick = back;
+    $('#unlockPet').onclick = async ev => {
+      if (ev.currentTarget !== $('#unlockPet')) return;
+      await setSaleLock(g, false);
+      back();
+    };
+  }
   function careRows(page = 0) {
     const favorites = new Set(S.favorites), now = Date.now(), query = nameKey(careQuery);
     const group = currentGroup(), members = group && new Set(group.ids);
@@ -3512,6 +3563,7 @@
     const rows = S.geckos.filter(g => {
       if (members && !members.has(g.id)) return false;
       if (careFilter === 'favorite' && !favorites.has(g.id)) return false;
+      if (careFilter === 'locked' && !g.saleLocked) return false;
       if (test && !test(g, now)) return false;
       if (careFilter === 'need' && !CARE_TYPES.some(type => type[3](g, now))) return false;
       return careMatches(g, query);
@@ -3527,10 +3579,13 @@
       const tags = careTags(g, now);
       return `<div class="care-person">
         <button class="care-person-main" data-action="careSelect" data-id="${esc(g.id)}">${A.swatch(g)}<span><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}</small><small>おなか ${Math.round(g.hunger)} ・ きれい ${Math.round(g.clean)} ・ ${weightOf(g)}g</small><span class="tags">${tags.length ? tags.map(n => `<span class="tag warn">${n}</span>`).join('') : '<span class="tag good">のんびり見守ろう</span>'}</span></span><span aria-hidden="true">›</span></button>
-        <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${favorites.has(g.id)}">${favorites.has(g.id) ? '★' : '☆'}</button></div>`;
+        <div class="care-tools">
+          <button class="favorite-button" data-action="favorite" data-id="${esc(g.id)}" aria-label="${esc(g.name)}のお気に入り" aria-pressed="${favorites.has(g.id)}">${favorites.has(g.id) ? '★' : '☆'}</button>
+          ${saleLockButton(g, true)}
+        </div></div>`;
     }, page);
   }
-  function careMenu() {
+  function careMenu(pos = careReturn) {
     ACTIVITIES.normalize(S);
     careNames = new WeakMap();
     if (!currentGroup()) careGroup = '';
@@ -3544,7 +3599,8 @@
           <span>${esc(group.name)}</span><small>${group.ids.length}</small></button>`).join('')}
         </div>
         </div>${careGroup ? '<button class="act sm" data-action="groupEdit">編集</button>' : ''}</div>`
-        : '<p class="muted small">☆でお気に入りに。よく見る子をグループにまとめられます。</p>'}
+        : ''}
+      <p class="muted small lock-hint">☆はお気に入り。${ic('lock')} ロック中の子は売ったり、里親に出したりできません。</p>
       <input id="careSearch" type="search" value="${esc(careQuery)}" aria-label="${careText('名前・モルフで探す')}" placeholder="${careText('名前・モルフで探す')}" autocomplete="off">
       <div class="activity-filters" role="group" aria-label="お世話の種類">${CARE_FILTERS.map(([key, n]) => `<button class="chip" data-action="careFilter" data-filter="${key}" aria-pressed="${key === careFilter}">${n}</button>`).join('')}</div>
       <p class="muted small" id="careCount" aria-live="polite"></p><div id="careRows"></div>
@@ -3554,9 +3610,8 @@
       // ひらがな変換でボタンの幅が変わったあと、選択中の組の左端をそろえる。
       if (active.isConnected) active.parentNode.scrollLeft = active.offsetLeft - 4;
     });
-    careRows(careReturn?.page);
-    if (careReturn) {
-      const pos = careReturn;
+    careRows(pos?.page);
+    if (pos) {
       $('#sheetBody').scrollTop = pos.top;
       const row = Array.from(document.querySelectorAll('[data-action=careSelect]')).find(t => t.dataset.id === pos.id);
       row?.focus({ preventScroll: true });
@@ -3774,7 +3829,7 @@
   });
 
   Object.assign(ACTIONS, {
-    careMenu, careBack: careMenu,
+    saleLock, careMenu: () => careMenu(), careBack: () => careMenu(),
     sumoWear(t) {
       const g = selected(), item = t.dataset.item;
       if (!isYokozuna(g) || !SUMO_WEAR.some(([id]) => id === item)) return;
@@ -3926,6 +3981,7 @@
     return `${o.what}${o.sex ? `の${o.sex === 'M' ? 'オス' : 'メス'}` : ''}${o.adult ? '（アダルト）' : ''}`;
   }
   function fits(o, g) {
+    if (g.saleLocked) return false;
     if (o.sex && g.sex !== o.sex) return false;
     if (o.adult && stageOf(g) !== 'adult') return false;
     if (g.gravid) return false;
@@ -3938,6 +3994,7 @@
   }
   function ordersSection(now) {
     return `<h3 class="h3">ブリーダーからの依頼 <small class="muted">条件に合う子をゆずると報酬</small></h3>
+      ${S.geckos.some(g => g.saleLocked) ? '<p class="muted small">ロック中の子は候補に含まれません。</p>' : ''}
       <div class="orders">${S.orders.map((o, i) => {
         const n = S.geckos.filter(g => fits(o, g)).length;
         return `<div class="order">
@@ -4037,18 +4094,11 @@
       const i = Number(t.dataset.i), o = S.orders[i];
       const g = S.geckos.find(x => x.id === t.dataset.id);
       if (!o || !g || !fits(o, g) || S.geckos.length <= 1) return;
-      memo(g, `${o.buyer}のもとへ旅立った`);
-      const back = returnDecor(g);
-      S.geckos = S.geckos.filter(x => x !== g);
-      ACTIVITIES.leaveGroups(S, g.id);
-      if (S.selected === g.id) S.selected = S.geckos[0].id;
-      S.coins += o.reward;
-      S.stats.orders = (S.stats.orders || 0) + 1;
+      if (!sendAway(g, o.reward, `${o.buyer}のもとへ旅立った`, 'orders')) return;
       S.orders.splice(i, 1, makeOrder(Date.now()));
       closeSheet();
       sfx('coin');
       toast(`${g.name}は${o.buyer}のもとへ。報酬 ${o.reward}コイン！`);
-      if (back) toast(`ケースの家具${back}個は、手持ちにもどしました`);
       checkAch(); renderView(); save();
     },
     claimAch(t) {
@@ -5711,7 +5761,7 @@
     for (const b of E.booth) {
       if (b.result) continue;
       const g = S.geckos.find(x => x.id === b.id);
-      if (!g) { b.result = 'gone'; continue; }
+      if (!g || g.saleLocked) { b.result = 'gone'; continue; }
       if (!b.at) {
         // 売れるかどうかと、売れる時刻を決める（値打ちの高い子ほど売れやすい）
         const r = Math.random();
@@ -5721,9 +5771,9 @@
         b.price = Math.round(boothValue(g) * (0.92 + Math.random() * 0.16) / 5) * 5;
       }
       if (b.at > 0 && (now >= b.at || info.over) && S.geckos.length > 1) {
-        b.result = 'sold';
         const who = `${pick(['ショーに来た', '遠くから来た', 'はじめて飼う', 'ベテランの'])}${pick(['ご家族', 'ブリーダーさん', 'お客さん'])}`;
-        sendAway(g, b.price, `レプタイルズショーで、${who}のもとへ旅立った`);
+        if (!sendAway(g, b.price, `レプタイルズショーで、${who}のもとへ旅立った`)) continue;
+        b.result = 'sold';
         E.sold.push({ name: g.name, morph: nameOf(g), price: b.price, who });
         toast(`ショーのブースで${g.name}が売れました！ ${who}のもとへ（+${b.price}）`);
         sfx('coin');
@@ -5735,7 +5785,10 @@
       if (E.booth.length) setTimeout(() => toast(`レプタイルズショーが終わりました。${E.sold.length}匹が新しいおうちへ${un ? `、${un}匹はおうちに帰ってきました` : ''}`), 1200);
     }
   }
-  // ブースでの売り値：ブリーダー依頼の報酬の1.2倍くらい
+  function boothBlock(g) {
+    return g.saleLocked ? 'ロック中' : g.gravid ? '抱卵中' : stageOf(g) === 'baby' ? 'ベビーはまだ出せません' : '';
+  }
+  // ブースでの売り値はブリーダー依頼の報酬の1.2倍くらい。
   function boothValue(g) {
     const dex = G.dexMatches(g.genes, g.tang, g.poly);
     let diff = 0;
@@ -5754,7 +5807,9 @@
     return n;
   }
   // 生体を手放す（里親・依頼・ショー 共通）
-  function sendAway(g, reward, text) {
+  function sendAway(g, reward, text, stat = 'rehomed') {
+    // 確認後や留守中に状況が変わっても、履歴・家具・コインに触る前に止める。
+    if (!g || g.saleLocked || S.geckos.length <= 1 || !S.geckos.includes(g)) return false;
     memo(g, text);
     const back = returnDecor(g);
     if (back) setTimeout(() => toast(`${g.name}のケースの家具${back}個は、手持ちにもどしました`), 2600);
@@ -5762,9 +5817,10 @@
     S.geckos = S.geckos.filter(x => x !== g);
     ACTIVITIES.leaveGroups(S, g.id);
     S.coins += reward;
-    S.stats.rehomed++;
+    S.stats[stat] = (S.stats[stat] || 0) + 1;
     if (S.selected === g.id) S.selected = S.geckos[0] ? S.geckos[0].id : null;
-    if (S.expo) for (const b of S.expo.booth) if (b.id === g.id && !b.result) b.result = 'gone';
+    for (const b of S.expo?.booth || []) if (b.id === g.id && !b.result) b.result = 'gone';
+    return true;
   }
 
   // ---- 販売ライセンス（本物の「動物取扱業」のような資格。一度とれば大丈夫）
@@ -6066,7 +6122,7 @@
           <div class="list" id="boothList"></div>
           <button class="act" data-action="closeSheet">とじる</button>`);
         fillList($('#boothList'), S.geckos, g => {
-            const why = g.gravid ? '抱卵中' : stageOf(g) === 'baby' ? 'ベビーはまだ出せません' : '';
+            const why = boothBlock(g);
             return `<button class="row${on.has(g.id) ? ' on' : ''}" data-action="boothToggle" data-id="${g.id}" ${why ? 'disabled' : ''}>
               <span class="row-art">${A.swatch(g)}</span>
               <span class="row-main"><b>${esc(g.name)} ${sexMark(g)}</b><small>${esc(nameOf(g))}${why ? ' ・ ' + why : ` ・ 売れたら 約${boothValue(g)}コイン`}</small></span>
@@ -6079,6 +6135,7 @@
       const g = S.geckos.find(x => x.id === t.dataset.id); if (!g) return;
       const i = E.booth.findIndex(b => b.id === g.id && !b.result);
       if (i >= 0) { E.booth.splice(i, 1); save(); ACTIONS.expoBooth(); return; }
+      if (boothBlock(g)) return;
       if (E.booth.filter(b => !b.result).length >= BOOTH_MAX) { toast(`ブースに出せるのは${BOOTH_MAX}匹までです`); return; }
       if (S.geckos.length - E.booth.filter(b => !b.result).length <= 1) { toast('さいごの1匹は出せません'); return; }
       // 売れたらおわかれになるので、先に確認する
@@ -6088,8 +6145,12 @@
       const b = document.querySelector('#sheetBody [data-action="boothAdd"]'); if (b) b.textContent = 'ブースに出す';
     },
     boothAdd(t) {
-      const E = expoState(Date.now()); if (!E) return;
-      if (!E.booth.some(b => b.id === t.dataset.id && !b.result)) E.booth.push({ id: t.dataset.id });
+      const now = Date.now(), E = expoState(now);
+      const g = S.geckos.find(x => x.id === t.dataset.id);
+      if (!E || expoInfo(now).over || !S.license || !g || boothBlock(g)) return;
+      const pending = E.booth.filter(b => !b.result);
+      if (pending.some(b => b.id === g.id) || pending.length >= BOOTH_MAX || S.geckos.length <= pending.length + 1) return;
+      E.booth.push({ id: g.id });
       save(); toast('ブースに出しました'); ACTIONS.expoBooth();
     },
     licenseStart() { startQuiz('license', LQ_N); },

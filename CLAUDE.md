@@ -79,6 +79,7 @@
 - 大きなセーブだけ同じキーに gzip と検査値を保存する。従来の JSON も読み込む。圧縮中の自動保存が即時保存や別のタブの保存を上書きしないようにする。同期処理には同梱の fflate（MIT）を使う。
 - 体重記録が全員で3万件以上のとき、gzip の内側だけ `weightFormat: 1` で日時を共有し、読み出し時に元の配列に戻す。従来の gzip と JSON はそのまま読める。手動の控えは従来どおり展開した状態の LEOPA2 で書き出す。
 - 読み出しに失敗したデータは新規ゲームで上書きしない。復元は検査と確認の後、新しい写真を別キーに置き、本体を保存してから不要な写真を消す。容量不足のときは仮置きしたものだけを片付ける。自動の控えは本体の保存成功後に IndexedDB の `leopa-recovery` に写真込みで1件。初回以降は同じ起動中に10分以上空ける。リセット時にはこの控えも消す。
+- 販売ロックは個体の `g.saleLocked` で管理し、未設定の旧セーブは解除状態。☆お気に入りとは独立。ロック時に未成立の販売ブース出品を取り下げ、解除には確認を挟む。里親・ブリーダー依頼・ブース販売は `sendAway` で最終確認する。品評会や繁殖には影響させない。
 - `S.careGroups` は名前（12文字以内）と在籍中の個体IDで最大20組。重複所属でき、削除してもレオパとお気に入りを残す。旅立ちは販売を含めて所属とお気に入りを外す。
 - 日曜のコオロギS・Mはシッターの今から24時間分の不足見込みを転記する。延長後の全期間と区別する。入場と購入は別々に確認し、25%引き、閉場・残高・不足数の再確認を維持する。
 - 品評会の部門別の評価は `showRating` にまとめる。従来の計算値を下限にし、発現した見た目や図鑑の条件、大型化、本人の隠しモルフのうち最も高い点を採用する。星には四捨五入した基礎点、最終点には丸める前の85%を使う。理由は表示用で、保存しない。
@@ -95,13 +96,14 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sitter-order・show-best・show-rating・gallery）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sale-lock・sitter-order・show-best・show-rating・gallery）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から40枠までの拡張（2枠ずつ、500コインから500コイン刻みで最大3,000コイン）、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、満杯からの再読込、ひらがなを検査する。
   - cage-sets は5種の300コイン・初回の家具5点・残高不足・重複受け取り防止・別ケースへの適用・再読み込み・単品販売・もようがえへの移動・ひらがなを検査する。
   - themed-decor は家具25点の実モデル・器内の水面・入口と屋根・ケージ別の絞り込み・購入と保存・水替えと湿度を検査する。
   - show-batch は星の分類、出品前の確認・取消、連打や条件変更、個別出品と報酬・記録の一致を検査する。
+  - sale-lock は同名個体・お気に入り・里親・依頼・ブース予約と自動売却・確認解除・容量不足・控え・再読込・品評会・繁殖・ひらがなを検査する。
   - care-groups はグループの重複所属・検索・画面復帰・編集・削除・旅立ち・ひらがなと2,500匹の一括選択を検査する。
   - sitter-order は日曜の不足分転記・入場の取消・延長中の24時間・在庫の再確認・手入力・25%引き・連打・残高・閉場を検査する。
   - show-rating は通常30種・隠し5種と6部門、無地の斑点30,603通り、図鑑の境界、得点と星の下限、出品前の特徴変更と再検査、審査理由、個別と一括の一致、ひらがなを検査する。
