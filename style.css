@@ -1167,6 +1167,9 @@ body.sheet-open { overflow: hidden; }
 #bkPreview { scroll-margin-block: 10px; }
 .bk-text { min-width: 0; }
 .flat-tank { display: grid; place-items: center; }
+.flat-tank .flat-garden { position: absolute; inset: 0 0 auto; width: 100%; height: 30%; object-fit: cover; border-bottom: 4px solid #932b1c; }
+.flat-garden + .gsvg { top: 16%; }
+.flat-tank .flat-present { position: absolute; width: 18%; max-height: 29%; object-fit: contain; transform: translate(-50%, -72%); filter: drop-shadow(0 3px 2px #67371455); }
 .flat-tank > .gsvg { position: absolute; height: 90%; width: 55%; transform: rotate(-66deg); filter: drop-shadow(-3px 4px 3px #4931124d); }
 .flat-tank small { position: absolute; bottom: 10px; left: 10px; font-size: 11px; color: #503d29; background: #fff9eaeb; padding: 3px 8px; border-radius: 16px; }
 
@@ -1370,3 +1373,90 @@ html.kids .group-find { grid-template-columns: minmax(0,1fr) minmax(122px,43%); 
   .gal-heading .sheet-title { font-size:16px; }
   #gallery .act { font-size:13px; }
 }
+
+/* 新春福まつり。通常のケースではお世話の下に小さなお知らせだけを出す。 */
+.ny-entry {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
+  width: 100%; margin-top: 10px; padding: 9px 13px; cursor: pointer; text-align: left;
+  border: 1px solid #edc180; border-radius: 16px; color: #fff9e9;
+  background: radial-gradient(circle at 100% 150%, #c54230 10%, transparent 58%), linear-gradient(125deg,#992437,#72172a);
+  box-shadow: inset 0 0 0 3px #792122, inset 0 0 0 4px #fdd48270, var(--shadow);
+}
+.ny-entry .ny-flower { display: grid; place-items: center; border-radius: 50%; width: 32px; height: 32px; font-size: 27px; line-height: 1; color: #ae3232; background: #ffe9b7; }
+.ny-entry b, .ny-entry small { display: block; line-height: 1.55; }
+.ny-entry small span { display: inline-block; }
+.ny-entry b { font-size: 15px; }
+.ny-entry small { font-size: 12px; color: #ffe2ac; }
+.ny-entry > :last-child { font-size: 26px; }
+.sheet:has(> .ny-panel) { padding: 0; max-height: 94vh; max-height: 94dvh; background: #fffaf0; }
+.ny-panel { color: #412926; min-width: 0; background: #fffaf0; padding-bottom: env(safe-area-inset-bottom,0px); color-scheme: light; }
+.ny-panel * { min-width: 0; }
+.ny-panel h2, .ny-panel h3 { margin: 0; font-family: var(--font-display); font-weight: 400; }
+.ny-panel h3 { font-size: 18px; }
+.ny-panel button, .ny-panel summary { cursor: pointer; }
+.ny-hero { position: relative; isolation: isolate; display: flex; align-items: end; padding: 14px 18px; aspect-ratio: 2.86; border-bottom: 3px solid #e8b054; color: white; }
+.ny-hero img, .ny-hero::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.ny-hero::after { content: ""; z-index: -1; background: linear-gradient(10deg,#361527ef,transparent 56%); }
+.ny-hero h2 { letter-spacing: .08em; font-size: 24px; text-shadow: 0 1px 4px #481020; }
+.ny-hero p { font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #481020; }
+.ny-hero button { position: absolute; top: 9px; right: 10px; width: 40px; height: 40px; line-height: 1; padding: 0; font-size: 26px; background: #fffaf0f5; color: #77202a; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 2px 6px #5419223d; }
+.ny-content { display: grid; gap: 12px; padding: 16px 18px 18px; }
+.ny-title { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 3px; }
+.ny-title b { color: #a32826; font-size: 15px; }
+.ny-note { color: #795c48; font-size: 12px; text-align: center; }
+.ny-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; }
+.ny-days > div { position: relative; display: grid; text-align: center; color: #714b2f; background: #fff; border-radius: 8px; border: 1px solid #eddbba; padding: 6px 0; }
+.ny-days span { font-size: 11px; }
+.ny-days b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ny-days .done { background: #f7e5c8; }
+.ny-days .today { background: #b32a32; color: #fff; border-color: #a12027; }
+.ny-days i { position: absolute; right: -3px; top: -6px; font-style: normal; color: #732817; background: #ffce74; font-size: 11px; border-radius: 50%; width: 15px; line-height: 15px; font-weight: bold; }
+.ny-gifts { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid #edce91; border-radius: 14px; background: linear-gradient(120deg,#fce6b7,#fff7e5); }
+.ny-gifts > div:first-child { display: flex; flex: none; }
+.ny-gifts img { width: clamp(44px,14vw,66px); aspect-ratio: 1; background: #fff4d8; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 2px 6px #72340826; }
+.ny-gifts img + img { margin-left: -7px; }
+.ny-gifts small, .ny-gifts strong { display: block; }
+.ny-gifts small { font-size: 12px; color: #804520; }
+.ny-gifts strong { font-size: 14px; }
+.ny-gifts strong span { display: inline-block; }
+.ny-gifts strong span + span::before { content: "・"; }
+.ny-gifts button { padding: 5px 0; margin-bottom: -4px; border: 0; background: transparent; font-size: 14px; font-weight: 700; color: #9f2123; }
+.ny-luck { display: grid; grid-template-columns: minmax(0,39%) 1fr; align-items: center; gap: 10px; border-block: 1px dashed #d5b585; padding-block: 14px; }
+.ny-mascot { width: 100%; max-width: 162px; justify-self: center; }
+.ny-reading { display: grid; gap: 5px; }
+.ny-reading p { font-size: 13px; line-height: 1.55; text-wrap: pretty; }
+.ny-reading .act { background: #b42a30; color: #fff; border: 1px solid #b1282d; border-radius: 12px; min-height: 44px; box-shadow: 0 3px 0 #841e29; margin-top: 4px; }
+.ny-result strong { color: #b42a30; font-size: 26px; font-family: var(--font-display); font-weight: 400; margin-right: 6px; }
+.ny-result b { color: #85510c; font-size: 14px; white-space: nowrap; }
+.ny-result p { margin-top: 3px; }
+.ny-content summary { font-size: 14px; font-weight: 700; text-align: center; color: #795335; padding: 4px; }
+.ny-content ul { list-style: none; margin: 7px auto; padding: 0; max-width: 310px; }
+.ny-content li { display: grid; grid-template-columns: 1.2fr .55fr 1.25fr; text-align: right; border-top: 1px solid #eadcc4; font-size: 14px; padding: 5px; }
+.ny-content li b { text-align: left; }
+.ny-luck:not(:has(.ny-result)) .ny-slip { visibility: hidden; }
+@media (max-width: 370px) {
+  .ny-content { gap: 9px; padding-inline: 11px; }
+  .ny-hero { padding: 10px 12px; }
+  .ny-hero h2 { font-size: 20px; }
+  .ny-days { gap: 3px; }
+  .ny-days span { font-size: 10px; }
+  .ny-days b { font-size: 14px; }
+  .ny-gifts { gap: 6px; padding-inline: 6px; }
+  .ny-gifts strong { font-size: 13px; }
+  .ny-luck { grid-template-columns: 33% 1fr; }
+  .ny-entry { gap: 7px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ny-eye { animation: ny-blink 4.5s ease-in-out infinite; }
+  .ny-reveal .ny-box { transform-origin: 75px 135px; animation: ny-shake .72s ease; }
+  .ny-reveal .ny-gecko { animation: ny-peek 1.25s ease-in-out; }
+  .ny-reveal .ny-paw { animation: ny-paw 1.25s ease; }
+  .ny-reveal .ny-slip { animation: ny-paper 1.28s ease-out; }
+  .ny-reveal .ny-result { animation: ny-reveal .42s 1.03s backwards; }
+}
+@keyframes ny-blink { 0%,89%,95%,100% { transform: scaleY(1); } 92% { transform: scaleY(.08); } }
+@keyframes ny-shake { 18%,52% { transform: rotate(-5deg); } 36%,70% { transform: rotate(5deg); } }
+@keyframes ny-peek { 0%,42% { transform: translateY(39px); } 77% { transform: translateY(-10px); } 90% { transform: translateY(1px); } }
+@keyframes ny-paw { 0%,62% { transform: translateY(-4px); opacity: 0; } 80% { transform: translateY(-8px); opacity: 1; } }
+@keyframes ny-paper { 0%,63% { opacity: 0; } 90% { opacity: 1; } }
+@keyframes ny-reveal { from { opacity: 0; transform: translateY(8px); } }

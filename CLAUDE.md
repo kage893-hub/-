@@ -21,6 +21,7 @@
 | js/activities.js | お世話一覧・繁殖目標・おさんぽの保存項目と内容 |
 | js/compare.js | 家族アルバムの親子・成長比較、遺伝子ごとの確率と由来 |
 | js/family.js | 家系の記録・親子孫のつながり（個体ごとに1件保存） |
+| js/new-year.js | 2027年の新春福まつり（お年玉・レオパみくじ・開催期間） |
 | js/gallery.js | わが家の展示室（日曜のお題・三代の家系・ケース・最初の子・カード作成） |
 | js/study.js | 小学1年生向けの自作問題（さんすう・こくご） |
 | js/kids.js | ひらがなモード（画面の文字を MutationObserver で変換） |
@@ -73,6 +74,7 @@
 
 - 新しいウェットシェルター5種は、本体の屋根を直接くりぬいた一体型の水ためにする。上に別の水皿や縁を重ねない。木目・素焼き・岩・木箱・切り株ごとに輪郭を変え、内側の天井と水ための底に厚みを残す。themed-decorで水面の囲い・水深・屋根の厚みも実際の三角形から検査する。
 
+- 新春福まつりは日本時間の2027年1月1日〜11日。お迎え後、画面を開いた日ごとに累計7日まで300・100・150・200・250・300・500コインを自動配布。最初の日にだけ「初日の出の和庭園」を `cageOwn`、門松・鏡餅を各1個 `decorInv` に追加し、他の配置は保つ。配布品は常設店・ショーで販売しない。終了後も所持品と配置を維持。レオパみくじは7日目を過ぎても期間中1日1回。日付と抽選結果を `S.newYear27` に記録し、報酬と同時に保存する。倍速や連続日数に依存しない。
 - 新しいケージ5種は各300コイン。各テーマの `furniture` にある5点を、未所有から購入したときだけ各1個、`decorInv` に追加する。購入済みは既存の `cageOwn` で判定し、別のケースへの切り替えや再読み込みで再配布しない。家具は単品販売も続ける。配置は「もようがえ」から行い、既存の家具は勝手に動かさない。
 - はじめてのお世話は「ごはん → おそうじ → 見守ったよ」。食後の注意は初回も表示し、確認だけの掃除や見守りでは日課・実績を増やさない。完了時の30コイン・コオロギ10匹は1回限り。旧版のステップ番号と完了扱いを保つ。
 - ケースの「きょうの飼育ノート」は20分以上の留守から戻り、対象がある場合に開く。体調・脱皮・水替え・ごはん・おそうじは一覧と共通の `CARE_TYPES` を使う。合計は同じ子を重複して数えない。卵はふ化待ちと産卵床を分ける。開閉・検索・一覧の位置は保存しない。
@@ -96,10 +98,11 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sale-lock・sitter-order・show-best・show-rating・gallery）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sale-lock・sitter-order・show-best・show-rating・gallery・new-year）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から40枠までの拡張（2枠ずつ、500コインから500コイン刻みで最大3,000コイン）、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、満杯からの再読込、ひらがなを検査する。
+  - new-year は開催前・日本時間の開始と終了・非連続の受け取り・ひらがな・限定品の配置と期間後の保持・抽選確率・連打・保存容量不足・旧データと控えを検査する。
   - cage-sets は5種の300コイン・初回の家具5点・残高不足・重複受け取り防止・別ケースへの適用・再読み込み・単品販売・もようがえへの移動・ひらがなを検査する。
   - themed-decor は家具25点の実モデル・器内の水面・入口と屋根・ケージ別の絞り込み・購入と保存・水替えと湿度を検査する。
   - show-batch は星の分類、出品前の確認・取消、連打や条件変更、個別出品と報酬・記録の一致を検査する。

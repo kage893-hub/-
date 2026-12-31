@@ -2923,8 +2923,83 @@
     g.traverse(m => { if (m.isMesh) m.castShadow = true; });
     return g;
   }
+  // 新春の置物。竹の切り口・水引・小さな葉も頂点色でまとめ、家具1個を1回で描く。
+  function newYearDecor(pine) {
+    const vertices = [], normals = [], colors = [];
+    const gold = '#F7BE45', red = '#C41F24', cream = '#FFF1C9', green = '#2D773C';
+    function part(geo, color, x, y, z) {
+      const c = new T.Color(color).convertSRGBToLinear();
+      const a = geo.index ? geo.toNonIndexed().attributes : geo.attributes;
+      for (let i = 0; i < a.position.count; i++) {
+        vertices.push(a.position.getX(i) + x, a.position.getY(i) + y, a.position.getZ(i) + z);
+        normals.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i));
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+    function oval(color, x, y, z, w, h, d, tilt = 0, n = 8) {
+      part(new T.SphereGeometry(1, n, Math.max(5, n / 2)).scale(w, h, d).rotateZ(tilt), color, x, y, z);
+    }
+    function disk(color, r, h, y, sides = 24) {
+      part(new T.CylinderGeometry(r, r, h, sides).rotateY(Math.PI / sides), color, 0, y, 0);
+    }
+    if (pine) {
+      // わら巻きの根元に紅白の帯、正面に紅梅。
+      disk('#B47431', .54, .78, .39);
+      for (let i = 0; i < 24; i++) {
+        const a = i * Math.PI / 12;
+        part(new T.CylinderGeometry(.07, .06, .74, 5), i % 2 ? '#DCA349' : '#F1C77A', .51 * Math.sin(a), .39, .51 * Math.cos(a));
+      }
+      for (const y of [.1, .42, .69]) disk(red, .592, .09, y);
+      disk(cream, .594, .05, .35);
+      disk(gold, .596, .025, .48);
+      for (const [x, z, h] of [[0, -.19, 2.38], [-.228, .16, 1.98], [.228, .16, 1.73]]) {
+        // 切り口を手前に向けて斜めにし、肉厚と空洞を描き分ける。
+        const slant = new T.Matrix4(); slant.elements[9] = -.95; // y -= z × 0.95
+        part(new T.CylinderGeometry(.204, .216, h - .65, 16).applyMatrix4(slant), '#65A143', x, (h + .65) / 2, z);
+        for (const y of [1.23, 1.76]) if (y < h - .24) part(new T.CylinderGeometry(.221, .221, .045, 16), '#B4C365', x, y, z);
+        for (const [r, color, dy] of [[.211, cream, .01], [.151, '#654D20', .017]]) {
+          part(new T.CylinderGeometry(r, r, .024, 16).applyMatrix4(slant), color, x, h + dy, z);
+        }
+      }
+      for (let i = 0; i < 18; i++) {
+        const a = i * Math.PI / 9, h = i % 2 ? .86 : .57;
+        const blade = new T.ConeGeometry(.13, h, 6).rotateX(.54).rotateY(a);
+        part(blade, ['#205B46', '#31794D', '#739A34'][i % 3], .54 * Math.sin(a), .7 + h * .37, .54 * Math.cos(a));
+      }
+      for (let i = 0; i < 5; i++) {
+        const a = i * .4 * Math.PI;
+        oval('#E73538', .14 * Math.sin(a), .86 + .14 * Math.cos(a), .686, .116, .125, .07);
+      }
+      oval(gold, 0, .86, .76, .10, .10, .06);
+    } else {
+      // 八角の三方に朱の敷紙、大小二段のおもちと葉つきのみかん。
+      disk('#A96B35', .52, .37, .185, 8);
+      disk('#743220', .59, .06, .03, 8);
+      disk('#D49A58', .83, .11, .382, 8);
+      disk(gold, .84, .036, .443, 8);
+      disk(red, .803, .04, .48, 8);
+      disk(cream, .761, .023, .503, 8);
+      oval('#FFF7E6', 0, .702, 0, .678, .263, .678, 0, 24);
+      oval('#FFF9EF', 0, 1.035, 0, .507, .242, .507, 0, 24);
+      oval('#FF800D', 0, 1.405, 0, .22, .18, .22, 0, 16);
+      oval(green, .14, 1.59, 0, .22, .05, .094, .34);
+      oval('#438D37', -.082, 1.585, 0, .135, .04, .072, -.35);
+    }
+    const y = pine ? .39 : .91, z = pine ? .6 : .515;
+    for (const side of [-1, 1]) {
+      const loop = new T.TorusGeometry(.135, .026, 5, 16).scale(1.1, .56, 1).rotateZ(side * .37);
+      part(loop, side < 0 ? gold : red, side * .15, y + .044, z);
+      part(new T.CylinderGeometry(.027, .032, .29, 6).rotateZ(side * .65).rotateX(pine ? 0 : -.7), red, side * .1, y - .116, z + (pine ? 0 : .09));
+    }
+    oval(gold, 0, y, z + .04, .075, .074, .054);
+    const geo = new T.BufferGeometry();
+    for (const [key, data] of [['position', vertices], ['normal', normals], ['color', colors]]) geo.setAttribute(key, new T.Float32BufferAttribute(data, 3));
+    return new T.Mesh(geo, phys('#FFFFFF', { vertexColors: true, roughness: .63 }));
+  }
   // 新しい家具（Poly Haven・CC0）
   Object.assign(DECOR, {
+    kadomatsu: { name: '門松', gift: 'newYear27', r: .79, price: 0, desc: '青竹に紅梅を添えたお正月の飾り', build: () => newYearDecor(true) },
+    kagamiMochi: { name: '鏡餅', gift: 'newYear27', r: .84, price: 0, desc: 'おもちをふたつ重ね、みかんをのせた飾り', build: () => newYearDecor(false) },
     phTrunk: { name: '流木（ながい）', price: 30, r: 1.4, climb: true, desc: '長く横たわる流木。上をのんびり歩けます', build: () => kitOr('PH_Trunk', 5.2, null, () => OLD_DECOR.log.build()) },
     phStump: { name: '切り株', price: 25, r: 1.4, climb: true, desc: '低い切り株。上に乗ってひと休み', build: () => kitOr('PH_Stump', 2.9, null, () => OLD_DECOR.log.build()) },
     phBranch: { name: '流木（Y字）', price: 20, r: 0.7, desc: '白っぽいY字の流木。ケースのアクセントに', build: () => kitOr('PH_Branch', 1.5, null, () => OLD_DECOR.log.build()) },
@@ -3033,6 +3108,7 @@
     big: { name: 'ビッグ', hw: 9.5, hd: 6, price: 350, desc: '幅90cmクラス。のびのび歩き回れる' },
   };
   const CAGE_THEMES = {
+    newYear27: { name: '初日の出の和庭園', price: 0, gift: 'newYear27', desc: '雪の富士山と紅梅の向こうに昇る初日の出。朱塗りの枠に金の飾りを添えた、2027年のお正月限定ケージ', floor: 'sand', tint: '#FFF1D5', frame: '#6D0705', frameRough: .25, backCenter: .44, back: 'wood', thick: true, backFull: true, backTint: '#F0DBD0', floorScale: 4.8, trimStyle: 'newYear', backImg: 'assets/img/cage-newyear-back.webp', floorImg: 'assets/img/cage-zen-floor.webp' },
     glass: { name: 'ガラスケージ', price: 0, desc: 'シンプルな黒フレームのガラスケージ', floor: 'sand', tint: '#ffffff', frame: '#2F3431', floorImg: 'assets/img/cage-glass-floor.webp' },
     white: { name: 'ホワイト＆ペーパー', price: 60, desc: '白いフレームにキッチンペーパー敷き。清潔感たっぷり', floor: 'paper', tint: '#ffffff', frame: '#F4F2ED', floorImg: 'assets/img/cage-white-floor.webp', floorScale: 4 },
     // 背面・床の画像は Poly Haven（CC0）のテクスチャ
@@ -3232,7 +3308,17 @@
         if (z > 0) front.push(bolt);
       }
     }
-    if (style === 'zen') {
+    if (style === 'newYear') {
+      mat.color.set('#EDB343').convertSRGBToLinear();
+      mat.metalness = .44;
+      for (const side of [-1, 1]) {
+        bar(side * hw, 1.12, -hd + .05, .075, 2, .095);
+        for (const y of [.28, 1.93]) bar(side * (hw + .12), y, -hd - .12, .29, .095, .34);
+        front.push(bar(side * (hw - .42), .51, hd + .1, .16, .27, .40));
+      }
+      bar(0, 2.34, -hd - .12, hw * 2 + .63, .075, .42);
+      front.push(bar(0, .15, hd + .28, hw * 2 + .15, .045, .045));
+    } else if (style === 'zen') {
       for (const side of [-1, 1]) for (let i = 0; i < 3; i++) bar(side * (hw - 0.16 - i * 0.22), 1.22, -hd + 0.03, 0.07, 1.85, 0.08);
       bar(0, 2.36, -hd - 0.12, hw * 2 + 0.7, 0.14, 0.48);
     } else if (style === 'rain') {
@@ -3344,7 +3430,7 @@
       const n = th.backFull ? 1 : Math.max(1, Math.round(A / 2.6)), ry = Math.min(1, (th.backFull ? ia : 2) / (A / n));
       const bt = t.clone(); bt.needsUpdate = true;
       const rx = th.backFull ? Math.min(1, A / ia) : n;   // パネルより横長の絵は、左右を切る
-      bt.wrapS = T.RepeatWrapping; bt.repeat.set(rx, ry); bt.offset.set(th.backFull ? (1 - rx) / 2 : 0, (1 - ry) / 2);
+      bt.wrapS = T.RepeatWrapping; bt.repeat.set(rx, ry); bt.offset.set(th.backFull ? (1 - rx) / 2 : 0, Math.max(0, Math.min(1 - ry, 1 - (th.backCenter || .5) - ry / 2)));
       back.material.map = bt; back.material.color.set(th.backTint || '#ffffff'); back.material.needsUpdate = true;
     });
     // 飾り帯の画像：枠の長さに合わせて、横にくり返して貼る

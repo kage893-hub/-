@@ -6,6 +6,7 @@
   const G = window.LeopaGenetics;
   const A = window.LeopaArt;
   const L3 = window.Leopa3D;
+  const NY = window.LeopaNewYear;
   const YOKOZUNA = G.YOKOZUNA;
   const PHOENIX = G.PHOENIX;
   const SUMO_WEAR = [['tsuna', '横綱のまわし'], ['kesho', '化粧廻し'], ['oicho', '大銀杏']];
@@ -302,6 +303,7 @@
     s.secretDex = Object.fromEntries(G.SECRET_MORPHS.filter(m => s.secretDex?.[m.id] || s.geckos.some(g => g.secretMorph === m.id)).map(m => [m.id, true]));
     if (!Number.isInteger(s.tut?.step) || s.tut.step < 0) s.tut = { step: 99 }; // 前から遊んでいる人にはガイドを出さない
     s.decorInv = s.decorInv || {};
+    s.newYear27 = NY.normalize(s.newYear27);
     // 即売の自動売り切れを廃止。自分で購入した印は保つ。
     if (s.expo) {
       for (const offer of s.expo.stock || []) delete offer.other;
@@ -493,6 +495,7 @@
       calc: 10, dust: true, layBox: [], learned: {}, starterFlag: true,
       clinicApology: { visits: 0, coins: 0, at: Date.now(), announced: true },
       speed36Until: 0, speedBefore36: 3,
+      newYear27: NY.normalize(),
       sitter: null, favorites: [], exhibits: [], careGroups: [], breedingGoals: [], playpen: { slots: window.LeopaActivities.DEFAULT_PEN.map(t => ({ t, rot: 0 })) },
     };
     // はじめはショップでレオパを選ぶところから
@@ -906,6 +909,18 @@
     const box = $('#tank3d');
     if (!L3.supported) {
       box.classList.add('flat-tank');
+      box.addEventListener('click', ev => {
+        const g = selected();
+        if (!g || !editing) return;
+        const hit = ev.target.closest('[data-ny-decor]');
+        if (hit && !editing.place) { decorTap(Number(hit.dataset.nyDecor)); return; }
+        const type = editing.place || decorOf(g)[editing.sel]?.t;
+        if (!NY.gifts[type]) return;
+        const { hw, hd } = cageDims(g), rect = box.getBoundingClientRect();
+        const top = g.cage?.theme === 'newYear27' ? .3 : 0;
+        floorTap(((ev.clientX - rect.left) / rect.width * 2 - 1) * hw,
+          (((ev.clientY - rect.top) / rect.height - top) / (1 - top) * 2 - 1) * hd);
+      });
       $('.full-shutter').hidden = true;
       return;
     }
@@ -932,10 +947,21 @@
     if (!tank) {
       // WebGLを利用できない端末にも、個体の色・模様と現在の温度を表示する。
       const box = $('#tank3d'), look = g && lookOf(g);
-      const key = look ? L3.photoKey(look) : '';
+      const garden = g?.cage?.theme === 'newYear27';
+      const gifts = [];
+      g?.decor?.forEach((d, i) => {
+        if (L3.DECOR[d.t]?.gift === 'newYear27') gifts.push([i, d.t, d.x, d.z]);
+      });
+      const key = look ? [L3.photoKey(look), garden, g.cage?.size, ...gifts].join('|') : '';
       if (box.dataset.look !== key) {
         box.dataset.look = key;
-        box.innerHTML = look ? A.gecko(look, look) + '<small>イラスト表示</small>' : '';
+        const items = gifts.map(([i, t, x, z]) => {
+          const { hw, hd } = cageDims(g), depth = (z / hd + 1) / 2;
+          return `<img class="flat-present" data-ny-decor="${i}" alt="${L3.DECOR[t].name}" src="${NY.gifts[t]}"
+            style="left:${50 + x / hw * 50}%;top:${garden ? 30 + 70 * depth : 100 * depth}%">`;
+        }).join('');
+        const back = garden ? `<img class="flat-garden" src="${L3.CAGE_THEMES.newYear27.backImg}" alt="">` : '';
+        box.innerHTML = look ? back + A.gecko(look, look) + items + '<small>イラスト表示</small>' : '';
       }
       renderThermo(g);
       return;
@@ -1910,7 +1936,7 @@
           <li>追加の植物・橋・石・置物：<a href="https://kenney.nl/assets/nature-kit" target="_blank" rel="noopener">Kenney「Nature Kit 2.1」</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>）。大きさと高さを調整</li>
           <li>レオパ・ウェットシェルター・水入れ・ピンセット：Meshy AI で作成</li>
           <li>岩ウェットシェルター：ユーザー作成・生成の提供モデル。スマホ向けに形を軽量化し、3色に調整</li>
-          <li>和の石庭・雨の温室・珊瑚の海辺・レンガのロフト・白樺の森の背景・床・枠と、追加ケージの背景・床：ユーザーの依頼によりOpenAIの画像生成で作成</li>
+          <li>和の石庭・雨の温室・珊瑚の海辺・レンガのロフト・白樺の森の背景・床・枠、初日の出の和庭園の背景と追加ケージの背景・床は、ユーザーの依頼によりOpenAIの画像生成で作成。<a href="assets/licenses/generated-cages.json" target="_blank" rel="noopener">画像の一覧</a></li>
           <li>品評会の1位トロフィー3種類・追加の記念品3種類：ユーザーの依頼によりOpenAIの画像生成で作成</li>
           <li>3D表示：three.js（MIT License）</li>
           <li>セーブの圧縮：fflate 0.8.2（MIT License、© 2023 Arjun Barrett）</li>
@@ -2265,7 +2291,7 @@
       if (!['size', 'theme'].includes(kind)) return;
       const v = (kind === 'size' ? L3.CAGE_SIZES : L3.CAGE_THEMES)[id];
       const own = cageOwn(), g = selected();
-      if (!v || v.secret && !own[id]) return;
+      if (!v || (v.secret || v.gift) && !own[id]) return;
       let gifts = [];
       if (!own[id]) {
         if (v.expo && view !== 'expo') { toast('レプタイルズショーの会場でだけ買えます'); return; }
@@ -2484,7 +2510,7 @@
       switchView('case');
       firstRun();
     },
-    welcomeDone() { S.welcomed = true; save(); closeSheet(); },
+    welcomeDone() { S.welcomed = true; save(); closeSheet(); checkNewYear(Date.now()); renderView(); },
   };
   function casePrice() { return Math.min(200, 30 + 20 * (S.cases - 4)); }
 
@@ -2686,6 +2712,7 @@
   function renderCase() {
     const now = Date.now();
     const g = selected();
+    const newYear = S.welcomed && !editing && !playSession ? NY.entry(S.newYear27, NY.day(now)) : '';
     $('#view-case').classList.toggle('guiding', !!g && !editing && !playSession && tutStep() >= 0);
     $('#caseTools').hidden = !g || !!editing || !tank;
     syncObserveControls();
@@ -2704,7 +2731,7 @@
       if (active) tabs.scrollLeft += active.getBoundingClientRect().left - tabs.getBoundingClientRect().left - (tabs.clientWidth - active.offsetWidth) / 2;
     }
     sceneMount();
-    if (!g) { setHTML($('#caseInfo'), ''); setHTML($('#tankName'), ''); return; }
+    if (!g) { setHTML($('#caseInfo'), newYear); setHTML($('#tankName'), ''); return; }
     if (playSession) {
       setHTML($('#tankName'), `${saleLockMark(g)}<b>${esc(g.name)}</b><span class="pill good">おさんぽ中</span>`);
       setHTML($('#caseInfo'), `<div class="card walk-card"><h2 class="h2">おさんぽスペース</h2><p id="walkNote">行ってほしい床をタップすると、そちらへ向かいます。休んでいる様子も見守ろう。</p><div class="actions"><button class="act" data-action="walkLayout">配置を変える</button><button class="act primary" data-action="walkEnd">ケースに戻る</button></div><p class="muted small">1匹ずつ、広い囲いの中でゆっくり探索します。</p></div>`);
@@ -2725,6 +2752,7 @@
         <button class="act care${tutGlow('handle')}" data-action="handle">${ic('hand')}ふれあう</button>
       </div>
       ${tutCoach(g)}
+      ${newYear}
       ${recentHatch === g.id ? `<div class="actions hatch-choices">${compareButton(g)}${nextHatchButton(false)}</div>` : ''}
       ${careNote(now)}
       <div class="case-quick-actions">
@@ -3422,6 +3450,7 @@
       S.welcomed = true;
       S.starters = [];
       closeSheet();
+      checkNewYear(Date.now());
       switchView('case');
       toast('ケースにおむかえしました。ごはんをあげてみよう');
       save();
@@ -3882,6 +3911,49 @@
 
   });
 
+  // 新春福まつり。初回の配布と後日の切り替えは、画面が手前にあるときだけ。
+  let newYearRetry = 0;
+  async function awardNewYear(day, draw) {
+    if (saveLocked || document.hidden || day !== NY.day(Date.now())) return false;
+    const patch = NY.reward(S, day, draw);
+    if (!patch) return true;
+    const previous = Object.fromEntries(Object.keys(patch).map(key => [key, S[key]]));
+    Object.assign(S, patch);
+    // 結果と残高、初日の持ち物をまとめて即時保存する。演出中に終了しても引き直さない。
+    if (await saveNow()) return true;
+    Object.assign(S, previous);
+    if (!draw) newYearRetry = day;
+    renderView();
+    return false;
+  }
+  function newYearPanel(day, reveal = false) {
+    openSheet(NY.panel(S.newYear27, day, reveal, !!selected()));
+  }
+  function checkNewYear(now) {
+    if (!S.welcomed || document.hidden || saveLocked) return;
+    const day = NY.day(now), open = $('#newYear');
+    if (open && Number(open.dataset.day) !== day) closeSheet();
+    if (day && newYearRetry !== day) awardNewYear(day, false);
+  }
+  Object.assign(ACTIONS, {
+    async newYearMenu() {
+      const day = NY.day(Date.now());
+      if (!day || !S.welcomed) { renderView(); return; }
+      if (!await awardNewYear(day, false)) return;
+      newYearRetry = 0;
+      renderView();
+      newYearPanel(day);
+    },
+    async newYearDraw(t) {
+      const day = NY.day(Date.now());
+      if (!t.isConnected || !day || Number(t.dataset.day) !== day) { checkNewYear(Date.now()); renderView(); return; }
+      if (S.newYear27.draws[day] != null || !await awardNewYear(day, true)) return;
+      sfx('buy');
+      renderView();
+      newYearPanel(day, true);
+    },
+  });
+
   // 目標：今日のおせわ・ブリーダー依頼・実績
   // ======================================================
   const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
@@ -4158,7 +4230,7 @@
     return `<h3 class="h3">ケージの大きさ <small class="muted">${g ? `${esc(g.name)}のケースに使います` : ''}</small></h3>
       <div class="item-grid">${Object.entries(L3.CAGE_SIZES).map(([id, v]) => row('size', id, v)).join('')}</div>
       <h3 class="h3">ケージの見た目</h3>
-      <div class="item-grid">${Object.entries(L3.CAGE_THEMES).filter(([id, v]) => own[id] || !v.expo && !v.secret).map(([id, v]) => row('theme', id, v)).join('')}</div>
+      <div class="item-grid">${Object.entries(L3.CAGE_THEMES).filter(([id, v]) => own[id] || !v.expo && !v.secret && !v.gift).map(([id, v]) => row('theme', id, v)).join('')}</div>
       <p class="muted small">一度買えば、どのケースでも使えます。ケースごとの切りかえは「もようがえ」からもできます。</p>`;
   }
   function decorOk(g, x, z, t, skip) {
@@ -4178,6 +4250,7 @@
     if (!g || !editing) return;
     const list = decorOf(g);
     if (editing.place) {
+      if (!(S.decorInv[editing.place] > 0)) { setEditing({ sel: null, place: null }); return; }
       if (list.length >= MAX_DECOR) { toast(`1つのケースに置けるのは${MAX_DECOR}個までです`); return; }
       const err = decorOk(g, x, z, editing.place);
       if (err) { toast(err); return; }
@@ -4203,7 +4276,7 @@
   const THEME_DECOR = { dino: /^(trex|trike|stego|para)$/, candy: /^(donut|cookie|cake|ginger)$/ };
   function themeFits(g, id, d) {
     const th = cageOf(g).theme;
-    if (d.theme === th) return true;
+    if (d.theme === th || d.gift === th) return true;
     if (th === 'expoGold') return d.expo === 'gold';
     if (th === 'expoNight') return d.expo === 'night';
     return !!(THEME_DECOR[th] && THEME_DECOR[th].test(id));
@@ -4459,7 +4532,7 @@
   const furnitureThemes = () => Object.keys(L3.CAGE_THEMES).filter(id => Object.values(L3.DECOR).some(d => d.theme === id));
   const decorCategoryOf = (id, d) => (d.shelter || d.drink) ? 'care' : (d.soft || /^(plant|grass|flower|mushroom)/.test(id)) ? 'plant' : d.climb ? 'climb' : 'ornament';
   function interiorShop() {
-    const items = Object.entries(L3.DECOR).filter(([, d]) => !d.expo && (decorTheme === 'all' || d.theme === decorTheme));
+    const items = Object.entries(L3.DECOR).filter(([, d]) => !d.expo && !d.gift && (decorTheme === 'all' || d.theme === decorTheme));
     const filtered = items.filter(([id, d]) => decorCategory === 'all' || decorCategoryOf(id, d) === decorCategory);
     return `<h3 class="h3">家具 <small class="muted">買った家具は「もようがえ」で置けます</small></h3>
       <label class="decor-theme" for="decorTheme">ケージに合わせて探す<select id="decorTheme"><option value="all" ${decorTheme === 'all' ? 'selected' : ''}>すべての家具</option>${furnitureThemes().map(id => `<option value="${id}" ${decorTheme === id ? 'selected' : ''}>${L3.CAGE_THEMES[id].name}の家具（5点）</option>`).join('')}</select></label>
@@ -4540,7 +4613,7 @@
     itemPreview(t) {
       const kind = t.dataset.kind, id = t.dataset.id;
       const v = kind === 'decor' ? L3.DECOR[id] : (kind === 'size' ? L3.CAGE_SIZES : L3.CAGE_THEMES)[id];
-      if (!v || v.secret && !S.secretDex[v.secret]) return;
+      if (!v || v.secret && !S.secretDex[v.secret] || v.gift && (kind === 'decor' || !cageOwn()[id])) return;
       const g = selected();
       let info = '', btn = '', bundle = '';
       if (kind === 'decor') {
@@ -4569,6 +4642,7 @@
     },
     buyDecor(t) {
       const d = L3.DECOR[t.dataset.t];
+      if (d?.gift) return;
       const pr = d ? decorPriceNow(t.dataset.t) : 0;
       if (!d || S.coins < pr) { toast('コインが足りません'); return; }
       S.coins -= pr;
@@ -5699,6 +5773,7 @@
     expoTick(now);
     if (window.LeopaMusic) LeopaMusic.setSong(songKey());
     checkAch();
+    checkNewYear(now);
     renderView();
     // 裏に回っている画面は保存しない（前に出ている画面のデータを古いデータで上書きしないように）
     // 大所帯の時間経過だけの保存は毎分。操作後・画面を離れるときは従来どおり保存。
@@ -5743,7 +5818,7 @@
         return o;
       });
       // 用品：家具10種類がいつもの半額
-      const ids = Object.keys(L3.DECOR).filter(t => !L3.DECOR[t].expo).sort((a, b) => strHash(info.key + a) - strHash(info.key + b)).slice(0, 10);
+      const ids = Object.keys(L3.DECOR).filter(t => !L3.DECOR[t].expo && !L3.DECOR[t].gift).sort((a, b) => strHash(info.key + a) - strHash(info.key + b)).slice(0, 10);
       S.expo = { day: info.key, ticket: false, stock, decor: ids, theme: EXPO_THEMES[strHash(info.key) % EXPO_THEMES.length], booth: [], sold: [], champ: false, seminar: false, noticed: false, done: false };
     }
     return S.expo;
