@@ -205,7 +205,7 @@
     return {
       morphs: Object.entries(morphs).map(([name, p]) => ({ name, p })).sort((x, y) => y.p - x.p),
       hets: hetList,
-      tang: Math.round((mom.tang + dad.tang) / 2),
+      tang: traitCenter(mom, dad, 'tang'),
       poly,
     };
   }
@@ -365,6 +365,8 @@
         const nearest = Math.min(...possible.map(c => gaps[c]));
         return {
           p: counts.reduce((p, c) => p + dist[c], 0),
+          // 次の親として使えるコピーを少なくとも1つ残せる見込み。0コピーの目標は逆向き。
+          carry: counts[0] > 0 ? 1 - dist[0] : 1 - dist[2],
           gap: dist.reduce((sum, p, c) => sum + p * gaps[c], 0),
           advances: nearest < maxGap,
           improves: nearest < Math.min(gaps[Math.floor(pair / 3)], gaps[pair % 3]),
@@ -439,16 +441,19 @@
     const genetic = geneOdds(entry.geneTest || (genes => entry.test(genes, 0, referencePoly)));
     const model = {
       approximate: traits.length > 0, traits, geneRules: genetic.rules, parentRule: entry.parentRule,
-      chance(mom, dad) {
+      chance(mom, dad, discoveries) {
         if (entry.parentRule && !entry.parentRule(mom, dad)) return 0;
         let p = genetic.chance(mom.genes, dad.genes);
         if (!p) return 0;
         for (const odds of traitChances) {
           const q = odds(mom, dad);
-          if (!Number.isFinite(q)) return sampleLineChance(entry, mom, dad);
+          if (!Number.isFinite(q)) { p = sampleLineChance(entry, mom, dad); break; }
           p *= q;
         }
-        return p;
+        // ①〜③の子の条件は互いに排他的。ふ化時に⑤が先に当たる分だけを引く。
+        // 通常図鑑の条件は隠しモルフと同時に達成できる。
+        return p && entry.slot && discoveries
+          ? p * (1 - phoenixChance(childGeneration(mom, dad), phoenixLine(mom) | phoenixLine(dad), discoveries)) : p;
       },
     };
     targetModels.set(id, model);
@@ -457,7 +462,7 @@
   function targetChance(mom, dad, id, discoveries) {
     if (id === PHOENIX.id) return { p: phoenixChance(childGeneration(mom, dad), phoenixLine(mom) | phoenixLine(dad), discoveries), approximate: false };
     const model = targetModel(id);
-    return model ? { p: model.chance(mom, dad), approximate: model.approximate } : { p: 0, approximate: false };
+    return model ? { p: model.chance(mom, dad, discoveries), approximate: model.approximate } : { p: 0, approximate: false };
   }
 
   const api = {

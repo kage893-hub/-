@@ -98,7 +98,7 @@ async function breeding() {
     await p.locator('#pairPlanTarget').selectOption('yokozuna');
     assert.match(await p.locator('.pair-advice').innerText(), /こまち.*こむすび/s);
     assert.match(await p.locator('.pair-advice').innerText(), /子の大型化 5 \/ 5段階/);
-    await p.locator('.pair-advice [data-action=pairPlanChoose]').click();
+    await p.locator('.pair-advice > .pair-card [data-action=pairPlanChoose]').click();
     assert.match(await p.locator('.pair-plan').innerText(), /目標：？？？④/);
     await p.evaluate(() => _yokoTest.closeSheet());
 

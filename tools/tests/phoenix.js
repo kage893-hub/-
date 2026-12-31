@@ -100,11 +100,13 @@ async function run() {
     assert.doesNotMatch(await candidates.innerText(), /30%|まもなく|おやすみ/);
     await p.evaluate(() => { __leopaState().geckos[0].gen = 9; });
     await p.locator('[data-action=pairPlanMode][data-mode=target]').click();
-    assert.match(await candidates.innerText(), /候補 1組/);
+    assert.match(await candidates.innerText(), /いま組めるのは 1組/);
+    assert.equal(await candidates.locator('.pair-candidates .pair-card').count(), 1);
+    assert.ok(await candidates.locator('.pair-wait [data-action=pairFromPlan]:disabled').count());
     assert.match(await candidates.innerText(), /子は第10世代 ・ 血統 ①・②・③/);
     assert.match(await candidates.innerText(), /30%/);
     assert.doesNotMatch(await candidates.innerText(), /まもなく|おやすみ|フェニックス/);
-    await candidates.locator('[data-action=pairPlanChoose]').click();
+    await candidates.locator('.pair-candidates [data-action=pairPlanChoose]').click();
     await p.locator('[data-action=goalSave]').click();
     await p.locator('[data-action=pairFromPlan]').click();
     const newbornEggs = await p.evaluate(() => {

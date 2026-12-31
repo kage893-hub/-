@@ -14,6 +14,7 @@
 | sw.js | オフライン用キャッシュ。**ファイルを変えたら `VERSION` を上げる**。新しいファイルは `FILES` にも足す |
 | js/app.js | ゲーム本体（状態 `S`、`simulate`、各画面の描画、`ACTIONS`、ショー、ライセンス、カードなど） |
 | js/scene3d.js | 3D（`createTank`・`createViewer`・`hatchScene`・`photo`、変形シェーダー、行動 `startAct` など） |
+| js/pair-search.js | 通常30種と隠し5種のペア検索。今回の卵の確率と次の親を育てる提案を分ける |
 | js/genetics.js | 遺伝（`DEX` 図鑑30種、ライン遺伝のポリジェニック値） |
 | js/art.js | 2D の絵と体の色（`colors`） |
 | js/secret-art.js / js/phoenix-fx.js | 架空モルフの固定テクスチャと配色、フェニックスの炎の翼・火の粉・飛翔 |
@@ -51,6 +52,8 @@
 - 展示は自分で保存したカードだけを S.exhibits に残す。背景はアルバムと同じ画像保管庫に置き、写真枠とは別に数える。控えには両方を含める。名前とひと言を隠せるように背景画像には書き込まない。家系の判定には個体IDを使い、未発見の姿を見せない。日曜にお題を切り替えても全種類を遊べる。
 - 家族アルバムはふ化時の命名、成長記録アルバム、家系図、達成した繁殖目標から開く。親は `familyRecords` の親IDで引き、名前だけで補わない。未発見の特殊な姿は表示しない。ヨコヅナの幼い姿には元のモルフを使う。
 - 比較する2枚は同じ構図で必要時に描く。比較画像をセーブや写真枠に入れない。過去の再現と将来の予想を区別する。お迎え時の成長度 `growth0` は、ふ化した子以外で記録がある場合だけ家系にも保持する。比較の操作ではふ化や報酬処理を再実行しない。次の卵は空きとふ化時刻を再確認する。
+- 「生まれる子から探す」は全組を分割検索。今組めるペアと成長・お世話待ちのペアを分け、0.1%未満でも正の確率は候補にする。次の親を育てる提案は必要な遺伝子を引き継げる種類数、コピー数、色・模様の目標までの差を比較する。家系の親IDで親子・親が共通の組を明示し、同条件ならほかの組を先にする。交配の制限は増やさない。
+- 卵の目標の予想には現在の `secretDex` を渡す。①〜③は⑤の抽選が先に当たる分を除き、通常図鑑は同時に達成できる。④は他の隠しモルフに確定する組を外す。⑤は血統が2種類そろったら残り世代を優先。予想のために卵の抽選・遺伝・発見条件を変更しない。
 - 繁殖目標で親を決めたときは `prediction` に親ID・確率・目安かどうかを保存し、達成後は上書きしない。旧版は数値を推定し直した場合に「再計算」と表示する。図鑑目標の確率と、1つの遺伝子のコピー数の確率は区別する。
 - 架空モルフは通常図鑑30種を埋めると、条件と「？？？①」から「？？？⑤」が表示され、繁殖の目標に保存できる。最初の3種は図鑑完成後の孵化で、卵に保存された両親と子の数値を使って判定する。ショップの通常・特別入荷とショーの即売は通常モルフを扱う。`secretDex` に発見を、個体と家系の記録の `secretMorph` にモルフを保存する。通常図鑑の達成度と実績は `DEX` だけで計算する。最初の3種の飼育ケース内の光は色柄の上に重ね、固定テクスチャは成長段階をまたいで共用する。
 - フェニックスは通常図鑑完成と①〜④の発見後、①〜③のうち異なる2種以上の血統を持つ第10世代以降の卵から1個ごとに30%で生まれる。血統は両親から子孫へ引き継ぎ、卵と家系の記録の `phoenixLine` に保存する。古いセーブは家系の記録から血統を復元する。抽選値を卵に保存し、更新前の卵はIDなどから決まる値を使う。孵化とケースに炎の演出を用意し、「炎の翼を見る」から再演できる。普段のケースでも体と尾を追う炎の翼・二重の輪・火の羽・暖色の照り返しを表示する。約6秒周期で翼が広がり、輪が床へ走る。
@@ -98,7 +101,7 @@
 - Playwright と Chromium（`/opt/pw-browsers`）。swiftshader なので 3D はとても遅い。
   - 起動の引数：`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`
   - 画面サイズ：390×844
-- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sale-lock・sitter-order・show-best・show-rating・gallery・new-year）。失敗したテストで停止する。
+- 回帰テスト：`sh tools/tests/run.sh [出力先]`（first・kids2・pairfast・card・expo3・expo-crickets・img・nutrition・study・family・behavior・movement・pairplan・pair-recommend・incubator・sitter・sorting・names・show-batch・dex・secret-morphs・yokozuna・phoenix・activities・playpen・speed36・large-save・themed-decor・cage-sets・care-note・recovery・offline・compare・compare-3d・drinking・care-groups・sale-lock・sitter-order・show-best・show-rating・gallery・new-year）。失敗したテストで停止する。
   - **ふだんは、変更に関係するテストと画面の確認だけを流す**（2026-11-04 からの決まり）。全体は、家具・3D・セーブの形など広く影響する変更のときに流す。
   - expo-crickets は日曜の用品でコオロギS・Mの匹数指定、25%引きの合計、取消・連打・残高不足・閉場、保存とひらがなを検査する。
   - incubator は12枠から40枠までの拡張（2枠ずつ、500コインから500コイン刻みで最大3,000コイン）、購入確認、連打、残高不足、旧セーブ、産卵待ちと卵の移動、満杯からの再読込、ひらがなを検査する。
@@ -126,6 +129,7 @@
   - yokozuna は大型化5世代、150gをこえる境界、抱卵、解禁、装いの保存、雲竜型と不知火型の選択と姿勢、両足の四股を検査する。
   - sorting は体重・色・名前・日付の並び替え、同値順序、選択維持、手動調整、保存、100匹、ひらがなを検査する。names は2,000種類、2,500匹への連続命名、おまかせ、確定時の再照合、モルフ別の候補、重複回避、おむかえ・購入・孵化での仮名と手動変更を検査する。
   - sitter は実時間の期限・全員の給餌と在庫・留守中と分割処理・延長と課金・移行・保存・自動報酬なしを検査する。
+  - pair-recommend は通常30種の全組・上位候補、隠し5種、遺伝子の組み合わせ、親になる途中の世代、待機、親子・共通の親、⑤の優先抽選と検索結果の更新を検査する。
   - pairplan は逆引きの遺伝確率・色や模様の目安・30匹の候補・2,500匹（1,562,500組）の検索と切り替え・親の条件・たまごからの開始・保存を検査する。
   - movement は足の接地・旋回・後ずさり・前足だけの掘り動作・待機中のしぐさを検査する。足先の4点だけでなく、描画後の脚の三角形と指先の床・家具・手に対する高さも検査する。壁ぎわの方向転換・脚と尾の壁の貫通防止・通常配置での歩行も検査する。接地の情報は表示中だけの一時データで、セーブには足さない。
 - テスト用の入り口：`window.__leopaState()`（状態 S）、`window.__leopaTank()`（3D ケース。`_st` が内部状態）

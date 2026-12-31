@@ -119,7 +119,7 @@ for (let m = 0; m <= 2; m++) for (let d = 0; d <= 2; d++) for (let c = 0; c <= 2
     // スノー1コピーは50%。アルビノの発現を除いた図鑑目標は 50% × 75%。
     assert.equal(goal.prediction.p, 0.375);
     await compare();
-    assert.match(await p.locator('.cmp-goal').innerText(), /みぞれ × ゆき[\s\S]*38%/);
+    assert.match(await p.locator('.cmp-goal').innerText(), /みぞれ × ゆき[\s\S]*37\.5%/);
     await back(); assert.ok(await p.locator('.goal-card').isVisible());
     await p.evaluate(() => {
       const s = __leopaState(), goal = s.breedingGoals[0];

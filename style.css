@@ -1042,8 +1042,8 @@ body.sheet-open { overflow: hidden; }
 .pair-help { padding:12px; border-radius:12px; background:var(--surface-2); }
 .pair-plan details summary { cursor:pointer; min-height:32px; }
 .pair-help ol { padding-left:22px; line-height:1.8; }
-.pair-advice { display:grid; gap:10px; padding:10px; border:1px solid var(--line); border-radius:16px; background:var(--surface-2); text-align:left; }
-.pair-advice h4, .pair-advice summary { margin:0; font-size:14px; font-weight:700; }
+.pair-advice, .pair-extra { display:grid; gap:10px; padding:10px; border:1px solid var(--line); border-radius:16px; background:var(--surface-2); text-align:left; }
+.pair-advice h4, .pair-advice summary, .pair-extra summary { margin:0; font-size:14px; font-weight:700; }
 .pair-advice summary { cursor:pointer; }
 .pair-advice-card { background:var(--surface); }
 .pair-advice-card > b { overflow-wrap:anywhere; }
@@ -1053,6 +1053,26 @@ body.sheet-open { overflow: hidden; }
 .pair-traits th:first-child { text-align:left; }
 .pair-traits thead { color:var(--muted); }
 .pair-traits td { white-space:nowrap; }
+.pair-plan, .pair-plan :is(.pair-results,.pair-advice,.pair-extra,.pair-card,.pair-candidates,.pair-fields,.pair-target,.pair-breakdown) { min-width:0; overflow-wrap:anywhere; }
+.pair-plan .pair-card { gap:9px; background:var(--surface); }
+.pair-plan .pair-best { border-color:var(--accent); }
+.pair-rank { display:flex; gap:5px 12px; align-items:center; justify-content:space-between; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+.pair-rank b { color:var(--ink); background:var(--accent-soft); padding:3px 9px; border-radius:8px; font-size:13px; }
+.pair-count { display:flex; gap:4px 10px; align-items:baseline; justify-content:space-between; flex-wrap:wrap; }
+.pair-count span { font-size:13px; color:var(--muted); }
+.pair-label { justify-self:start; font-size:12px; font-weight:700; background:var(--accent-soft); border-radius:8px; padding:3px 9px; }
+.pair-plan .pair-step, .pair-related { color:color-mix(in srgb,var(--warn) 70%,var(--ink)); }
+.pair-inherit, .pair-next { padding:8px 10px; border-radius:10px; background:color-mix(in srgb,var(--good) 11%,var(--surface)); }
+.pair-inherit b { font-size:15px; color:color-mix(in srgb,var(--good) 72%,var(--ink)); }
+.pair-plan .pair-chance { font-weight:bold; font-size:14px; flex-wrap:wrap; gap:4px 8px; }
+.pair-plan .pair-chance b { font-size:16px; font-variant-numeric:tabular-nums; }
+.pair-plan .pair-breakdown summary, .pair-plan .pair-advice-more summary { font-weight:bold; font-size:13px; padding:5px 0; }
+.pair-plan details[open] > :is(.pair-card,.pair-results,.pair-candidates,.act,.small) { margin-top:8px; }
+.pair-breakdown .pair-traits { font-size:12px; }
+.pair-breakdown .pair-traits th:first-child { width:38%; }
+.pair-plan .act { min-width:0; white-space:normal; }
+.pair-plan .good { color:color-mix(in srgb,var(--good) 74%,var(--ink)); }
+.pair-plan .pair-wait summary { font-size:13px; }
 
 /* 全員のお世話をまとめて頼めるペットシッター */
 .sitter-card { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); text-align:left; font:inherit; cursor:pointer; }
